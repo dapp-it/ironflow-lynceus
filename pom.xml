@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" child.project.url.inherit.append.path="false"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <!-- The open parent of ironflow-omphalos. This pom names no registry for it: it
+         comes from the local Maven repository, where README.md (Build and test) says how to put it there. The
+         parent's profile iron-open-guards runs the guards kit here, because src/main/java exists: one licence, open poms,
+         the file registry, human dignity first. -->
+    <parent>
+        <groupId>de.dappit</groupId>
+        <artifactId>iron-open-parent</artifactId>
+        <version>2.1.1</version>
+        <relativePath/>
+    </parent>
+
+    <artifactId>iron-common-document-shapes</artifactId>
+    <version>${revision}</version>
+    <packaging>jar</packaging>
+    <name>Iron-Flow :: Common :: Document shapes</name>
+    <description>Finds a secret in a document by its shape. A finding names the place (an RFC 6901 pointer) and the rule, never
+        the value. Closed rules, pinned by vectors the test-jar carries. The JDK and Jackson alone.</description>
+
+    <url>https://github.com/dapp-it/ironflow-lynceus</url>
+    <scm child.scm.url.inherit.append.path="false">
+        <url>https://github.com/dapp-it/ironflow-lynceus</url>
+    </scm>
+
+    <properties>
+        <!-- THE RELEASE VERSION, ONCE: the open parent's flatten plugin writes it into the installed pom. -->
+        <revision>2.1.0</revision>
+    </properties>
+
+    <dependencies>
+        <!-- The document's tree (JsonNode). Provided: each consumer's own build decides the version of Jackson 3. -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The test-jar: the vectors, their reader (VectorFiles) and the replay, for the libraries that build on this one and for
+                 the same rules in another language. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>vectors-test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
