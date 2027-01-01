@@ -18,7 +18,8 @@ store, log or send them.
 Look for secrets in one document. The classes of this library are in `de.dappit.iron.documents`:
 
 ```java
-JsonNode document = JsonMapper.builder().build().readTree("""
+JsonMapper json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+JsonNode document = json.readTree("""
         {"name": "orders", "database": "postgres://app:changeme@db/orders"}
         """);
 
@@ -26,6 +27,9 @@ List<DocumentIssue> secrets = SecretShapes.issues(document);
 ```
 
 `secrets` holds one finding, at `/database`. A finding says where and by which rule, and never repeats the value.
+
+The mapper of the example refuses a text that holds one member name twice: a tree keeps one value for a name. What was judged is the
+tree, so store, log or send the tree, not the text it was read from.
 
 ## How to add it
 
@@ -35,7 +39,7 @@ List<DocumentIssue> secrets = SecretShapes.issues(document);
 <dependency>
     <groupId>de.dappit</groupId>
     <artifactId>iron-common-document-shapes</artifactId>
-    <version>2.1.0</version>
+    <version>2.1.1</version>
 </dependency>
 ```
 
@@ -55,17 +59,21 @@ have already.
 
 ## What it is
 
-- **`SecretShapes`**: a member's name or a string shaped like a credential, by seven closed rules in one order: a PEM private
-  key, a JSON Web Token, a known token prefix, a user and password in a URL, an `Authorization` header, a password in a
-  connection string, and a long run of high entropy, whole or between two slashes. Every rule reads a text as it is
+- **`SecretShapes`**: a member's name or a string shaped like a credential, by seven closed rules in one order: a PEM or
+  OpenPGP private key, a JSON Web Token, a known token prefix, a user and password in a URL, an `Authorization` header, a password in a
+  connection string, and a long run of high entropy: whole, between two slashes, or any 32 characters in a row between them, drawn as base64, hex
+  or upper-case base32. A W3C trace context (`traceparent`) alone is none. Every rule reads a text as it is
   written and without the signs nobody sees (a zero-width space, a soft hyphen, a mark of direction and the others of a closed
-  list), and each of the two once more with its full-width letters, digits and signs as ASCII. What one of the four shows is
+  list), and each of the two once more with its full-width letters, digits and signs as ASCII and every other space as a space. What one of the four shows is
   found. There is no override: a false positive is fixed by rewording. A value that cannot be read as text is a finding of its
-  own, never "clean".
-- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence) and the one builder of its
+  own, never "clean", and so is no document at all (`null`).
+- **Limits**: one list holds 10,000 findings at most, and their pointers 1,000,000 characters together. The next finding ends the list
+  with one of the code `DOC_UNJUDGED` at the root (`too-many`): the rest was not judged. An array or object below 1,000 levels is a
+  finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched.
+- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence), on one line as text, and the one builder of its
   pointer.
-- **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses and the closed list of the unseen
-  signs, so that the same rules written in another language replay the same file. Every value in it, and in the tests, is
+- **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses, the closed lists of the unseen
+  signs and the spaces, and the limits, so that the same rules written in another language replay the same file. Every value in it, and in the tests, is
   invented, reserved or published as an example; none opens anything or belongs to anybody. With the tests run the guards of
   [ironflow-omphalos](https://github.com/dapp-it/ironflow-omphalos): one licence, open poms, the file registry, and human
   dignity first.
@@ -77,6 +85,11 @@ The artifact is `de.dappit:iron-common-document-shapes`; its test-jar has the ty
 
 - Not a proof that a document is clean: the rules find shapes. A plain word used as a password is not found. A letter of another
   alphabet that looks like a Latin one is not read as that letter.
+- Not a reader of texts inside texts: a string that is itself a JSON text with escapes is read as it is written. Parse it and judge its
+  tree too.
+- Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. Lower-case base32, a key
+  shorter than 32 characters without a known prefix, and a key with a slash in it beside other characters of its run are not found.
+- Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found.
 - Not a search for personal data: a name, an address or a telephone number is no finding.
 - Not a gate: it finds the places, and the program that calls it decides what follows from them.
 - Not a redactor and not a store: it changes nothing and keeps nothing.

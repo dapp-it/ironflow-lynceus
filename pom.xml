@@ -29,7 +29,7 @@
 
     <properties>
         <!-- THE RELEASE VERSION, ONCE: the open parent's flatten plugin writes it into the installed pom. -->
-        <revision>2.1.0</revision>
+        <revision>2.1.1</revision>
     </properties>
 
     <dependencies>
