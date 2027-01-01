@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * The {@code jwt} and {@code url-userinfo} rules run in time linear in the text: their regexes backtrack from every start of a long run, 33 K characters of
@@ -97,7 +100,7 @@ class SecretShapesLinearTest {
     void oneLineOfAMillionCharactersIsScannedInLinearTime() {
         int million = 1_000_000;
         for (String unit : List.of("a", "Aa1", "a/", "/", "abcdefghijABCDEFGHIJ0123456789a/", EYJ, "a://", "-----BEGIN ", "hv" + "s.a", "xox" + "b.",
-                "gh" + "p_abc.", "pwd ", "Bearer ", " ", "\u200B", "a\u200B", "\u200B/", "\uFF41", "\u200B\uFF0F", "\uDB40\uDC41", "\uDB40", "\u4E2D")) {
+                "gh" + "p_abc.", "pwd ", "Bearer ", " ", "\u200B", "a\u200B", "\u200B/", "\uFF41", "\u200B\uFF0F", "\u00A0", "a\u3000", "Aa1-", "A2", "a1b2c3", "\uDB40\uDC41", "\uDB40", "\u4E2D")) {
             String line = unit.repeat(million / unit.length());
             within(Duration.ofSeconds(20), "a line of the unit U+" + Integer.toHexString(unit.codePointAt(0)) + ", " + unit.length()
                     + " characters long", () -> SecretShapes.rule(line));
@@ -111,6 +114,91 @@ class SecretShapesLinearTest {
         }
         assertEquals("token-prefix", SecretShapes.rule("a/\u200B".repeat(million / 3) + " gh" + "p_" + "a\u200B".repeat(30)),
                 "the match is still found at the end of the line");
+    }
+
+    /** {@code count} strings shaped like a secret, below {@code levels} members of one name. */
+    private static JsonNode secretsBelow(int levels, String name, int count) {
+        ArrayNode secrets = JsonNodeFactory.instance.arrayNode();
+        for (int i = 0; i < count; i++) {
+            secrets.add("pwd=x");
+        }
+        JsonNode document = secrets;
+        for (int i = 0; i < levels; i++) {
+            document = JsonNodeFactory.instance.objectNode().set(name, document);
+        }
+        return document;
+    }
+
+    private static long pointerCharacters(List<DocumentIssue> issues) {
+        return issues.stream().mapToLong(issue -> issue.path().length()).sum();
+    }
+
+    /** What follows the last finding of a list that ended before the document did. */
+    private static void assertEndsUnjudged(List<DocumentIssue> issues) {
+        DocumentIssue end = issues.getLast();
+        assertEquals(List.of(DocumentWalk.UNJUDGED, ""), List.of(end.code(), end.path()));
+        assertTrue(end.message().contains("(too-many)"), end.message());
+        assertTrue(issues.subList(0, issues.size() - 1).stream().allMatch(issue -> issue.code().equals(SecretShapes.CODE)));
+    }
+
+    @Test
+    void aListOfFindingsHoldsSoManyAndSaysWhenItEnded() {
+        int most = DocumentWalk.MAX_FINDINGS;
+        List<DocumentIssue> whole = SecretShapes.issues(secretsBelow(0, "", most));
+        assertEquals(most, whole.size());
+        assertEquals("/" + (most - 1), whole.getLast().path(), "a list that holds every finding ends with the last of them");
+        for (int more : new int[] {1, 2, most}) {
+            List<DocumentIssue> ended = SecretShapes.issues(secretsBelow(0, "", most + more));
+            assertEquals(most + 1, ended.size());
+            assertEndsUnjudged(ended);
+        }
+    }
+
+    /** What the findings hold grows no faster than the document: their pointers have one limit together. */
+    @Test
+    void thePointersOfAListHaveALimitTogether() {
+        int most = DocumentWalk.MAX_POINTER_CHARACTERS;
+        for (int count : new int[] {1_000, 2_000, 4_000, 8_000}) {
+            within(Duration.ofSeconds(20), count + " findings below a long name", () -> {
+                List<DocumentIssue> issues = SecretShapes.issues(secretsBelow(1, "a".repeat(40_000), count));
+                assertTrue(pointerCharacters(issues) <= most, "the pointers hold " + pointerCharacters(issues));
+                assertEquals(25, issues.size(), "24 pointers of 40,000 characters and the end");
+                assertEndsUnjudged(issues);
+            });
+        }
+        within(Duration.ofSeconds(20), "20,000 findings below 20 long names", () -> {
+            List<DocumentIssue> issues = SecretShapes.issues(secretsBelow(20, "a".repeat(49_000), 20_000));
+            assertTrue(pointerCharacters(issues) <= most);
+            assertEquals(2, issues.size());
+            assertEndsUnjudged(issues);
+        });
+        List<DocumentIssue> none = SecretShapes.issues(secretsBelow(1, "a".repeat(most), 1));
+        assertEquals(1, none.size(), "a first pointer longer than the limit: the end alone");
+        assertEndsUnjudged(none);
+        assertEquals(most, pointerCharacters(SecretShapes.issues(secretsBelow(1, "a".repeat(most - 3), 1))), "the limit itself is held");
+    }
+
+    @Test
+    void whatLiesBelowTheDeepestLevelIsAFindingAndTheRestIsJudged() {
+        JsonNodeFactory nodes = JsonNodeFactory.instance;
+        int most = DocumentWalk.MAX_DEPTH;
+        for (int levels : new int[] {most, most + 1, 200_000}) {
+            JsonNode deep = nodes.stringNode("pwd=x");
+            for (int i = 1; i < levels; i++) {
+                deep = nodes.arrayNode().add(deep);
+            }
+            List<DocumentIssue> issues = SecretShapes.issues(nodes.arrayNode().add(deep).add("pwd=y"));
+            assertEquals(2, issues.size());
+            assertEquals("/0".repeat(most), issues.getFirst().path());
+            assertEquals(levels == most ? SecretShapes.CODE : DocumentWalk.UNJUDGED, issues.getFirst().code());
+            assertEquals(levels > most, issues.getFirst().message().contains("(too-deep)"));
+            assertEquals(List.of(SecretShapes.CODE, "/1"), List.of(issues.getLast().code(), issues.getLast().path()));
+        }
+        JsonNode empty = nodes.objectNode();
+        for (int i = 0; i < most; i++) {
+            empty = nodes.arrayNode().add(empty);
+        }
+        assertEquals(List.of(), SecretShapes.issues(empty), "nothing lies below an empty object");
     }
 
     @Test

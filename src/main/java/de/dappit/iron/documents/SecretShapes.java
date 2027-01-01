@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 
@@ -39,6 +40,13 @@ public final class SecretShapes {
     static final int MIN_RUN = 32;
     static final double HEX_FLOOR = 3.0;
     static final double BASE64_FLOOR = 4.0;
+    /** The floors of {@link #MIN_RUN} characters in a row ({@code highEntropyWindow}): one drawn key in a hundred lies below, and names in mixed case do. */
+    static final double WINDOW_FLOOR = 4.2;
+    static final double BASE32_FLOOR = 3.8;
+    private static final int CROWD_UNIT = 1 << 20;
+    /** n * log2(n) for n up to {@link #MIN_RUN}, in whole {@link #CROWD_UNIT}ths. */
+    private static final long[] CROWDS = IntStream.rangeClosed(0, MIN_RUN)
+            .mapToLong(n -> n < 2 ? 0 : Math.round(n * (Math.log(n) / Math.log(2)) * CROWD_UNIT)).toArray();
 
     private record Rule(String id, Predicate<String> matches) {
 
@@ -75,15 +83,24 @@ public final class SecretShapes {
             "200B-200F", "202A-202E", "2060-206F", "3164", "FE00-FE0F", "FEFF", "FFA0", "FFF0-FFFB", "1BCA0-1BCA3", "1D173-1D17A",
             "E0000-E0FFF");
 
+    /**
+     * The spaces that are no space, tab or line break of ASCII, as code points and ranges of them: the list {@code spaces} of
+     * secret-shape-vectors.json, in its order. They are Unicode's space and line separators (the no-break space, the ideographic space, which is
+     * the full-width form of the space), the vertical tab, the form feed, the next line, and the blank braille pattern. A person sees a gap, so
+     * each is read as a space and never dropped.
+     */
+    static final List<String> SPACES = List.of(
+            "000B-000C", "0085", "00A0", "1680", "2000-200A", "2028-2029", "202F", "205F", "2800", "3000");
+
     private static final List<Rule> RULES = List.of(
-            Rule.of("pem-private-key", Pattern.compile("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+            Rule.of("pem-private-key", Pattern.compile("-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
             new Rule("jwt", SecretShapes::jwt),
             Rule.of("token-prefix", Pattern.compile(String.join("|", TOKEN_PREFIXES))),
             new Rule("url-userinfo", SecretShapes::urlUserinfo),
             Rule.of("auth-header", Pattern.compile(
                     "([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]) +[A-Za-z0-9._~+/-]{8,}")),
             Rule.of("connection-password", Pattern.compile(
-                    "(^|[;&? \\t\\r\\n])([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])"
+                    "(^|[,;&? \\t\\r\\n])([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])"
                     + "[ \\t]*=[ \\t]*[^;& \\t\\r\\n]")));
 
     /** Every rule id, in the order they are tried. */
@@ -95,12 +112,19 @@ public final class SecretShapes {
         RULE_IDS = List.copyOf(ids);
     }
 
-    private static final Pattern UNSEEN = Pattern.compile(UNSEEN_SIGNS.stream()
-            .map(signs -> "\\x{" + signs.replace("-", "}-\\x{") + "}").collect(Collectors.joining("", "[", "]+")));
+    private static final Pattern UNSEEN = Pattern.compile(codePoints(UNSEEN_SIGNS) + "+");
+    private static final Pattern SPACE = Pattern.compile(codePoints(SPACES));
     private static final Pattern RUN = Pattern.compile("[A-Za-z0-9+/_-]{" + MIN_RUN + ",}");
     private static final Pattern HEX = Pattern.compile("[0-9A-Fa-f]+");
+    /** A trace context of the W3C (version, trace id, parent id, flags): a public id of one fixed form, no key after a word. */
+    private static final Pattern TRACE_CONTEXT = Pattern.compile("[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}");
 
     private SecretShapes() {
+    }
+
+    /** The character class of a list of code points and ranges of them. */
+    private static String codePoints(List<String> listed) {
+        return listed.stream().map(one -> "\\x{" + one.replace("-", "}-\\x{") + "}").collect(Collectors.joining("", "[", "]"));
     }
 
     /** The first rule {@code text} is shaped like, or null. */
@@ -121,15 +145,15 @@ public final class SecretShapes {
      * one pass, and a text without signs and forms has one reading. No Unicode normalization: runtimes carry different versions of its tables.
      */
     static List<String> readings(String text) {
-        if (text.chars().allMatch(c -> c >= ' ' && c <= '~' || c >= '\t' && c <= '\r')) {
+        if (text.chars().allMatch(c -> c >= ' ' && c <= '~' || c == '\t' || c == '\n' || c == '\r')) {
             return List.of(text);
         }
         String seen = UNSEEN.matcher(text).replaceAll("");
-        return Stream.of(text, seen, fullWidthAsAscii(text), fullWidthAsAscii(seen)).distinct().toList();
+        return Stream.of(text, seen, asAscii(text), asAscii(seen)).distinct().toList();
     }
 
-    private static String fullWidthAsAscii(String text) {
-        char[] ascii = text.toCharArray();
+    private static String asAscii(String text) {
+        char[] ascii = SPACE.matcher(text).replaceAll(" ").toCharArray();
         for (int i = 0; i < ascii.length; i++) {
             if (ascii[i] >= '\uFF01' && ascii[i] <= '\uFF5E') {
                 ascii[i] -= '\uFF01' - '!';
@@ -143,6 +167,9 @@ public final class SecretShapes {
      * {@link DocumentWalk}'s.
      */
     public static List<DocumentIssue> issues(JsonNode document) {
+        if (document == null) {
+            return List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", unreadableMessage()));
+        }
         return DocumentWalk.issues(document, SecretShapes::judge);
     }
 
@@ -271,8 +298,48 @@ public final class SecretShapes {
         Matcher runs = RUN.matcher(text);
         while (runs.find()) {
             String run = runs.group();
-            if (Stream.concat(Stream.of(run), Stream.of(run.split("/"))).distinct()
-                    .anyMatch(piece -> piece.length() >= MIN_RUN && highEntropy(piece))) {
+            if (highEntropy(run) || Stream.of(run.split("/")).anyMatch(piece -> piece.length() >= MIN_RUN
+                    && (highEntropy(piece) || !TRACE_CONTEXT.matcher(piece).matches() && highEntropyWindow(piece)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether {@link #MIN_RUN} characters in a row of {@code run}, which holds no slash, are drawn like a key, wherever they stand in it: what comes before or after a
+     * key in one run takes the whole run below the floor, never the key's own characters. One pass: a character that enters or leaves changes
+     * the counts, and {@code crowd}, the sum of n * log2(n) over how often each character occurs, in whole numbers ({@link #CROWDS}), so every
+     * runtime gets the same entropy. All of them hex: the floor of hex; all of them upper-case base32 (A to Z, 2 to 7): its own floor; else
+     * small and capital letters and a digit, above {@link #WINDOW_FLOOR}.
+     */
+    private static boolean highEntropyWindow(String run) {
+        int[] counts = new int[128];
+        int digits = 0;
+        int capitals = 0;
+        int small = 0;
+        int hex = 0;
+        int base32 = 0;
+        long crowd = 0;
+        for (int i = 0; i < run.length(); i++) {
+            for (int step = i < MIN_RUN ? 1 : -1; step <= 1; step += 2) {
+                char c = run.charAt(step > 0 ? i : i - MIN_RUN);
+                crowd -= CROWDS[counts[c]];
+                counts[c] += step;
+                crowd += CROWDS[counts[c]];
+                digits += c >= '0' && c <= '9' ? step : 0;
+                capitals += c >= 'A' && c <= 'Z' ? step : 0;
+                small += c >= 'a' && c <= 'z' ? step : 0;
+                hex += c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f' ? step : 0;
+                base32 += c >= 'A' && c <= 'Z' || c >= '2' && c <= '7' ? step : 0;
+            }
+            if (i < MIN_RUN - 1 || digits == 0) {
+                continue;
+            }
+            double entropy = 5 - crowd / (double) (MIN_RUN * CROWD_UNIT);
+            if (hex == MIN_RUN ? digits < MIN_RUN && entropy >= HEX_FLOOR
+                    : base32 == MIN_RUN ? entropy >= BASE32_FLOOR
+                    : capitals > 0 && small > 0 && entropy >= WINDOW_FLOOR) {
                 return true;
             }
         }

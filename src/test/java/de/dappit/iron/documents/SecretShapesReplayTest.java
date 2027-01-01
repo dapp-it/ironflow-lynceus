@@ -102,6 +102,22 @@ class SecretShapesReplayTest {
         }
     }
 
+    /** The list, and what it does: each of it is read as a space, and no code point beside one. */
+    @Test
+    void theSpacesAreTheVectorsListAndEachIsReadAsASpace() {
+        List<String> listed = VECTORS.get("spaces").valueStream().map(JsonNode::asString).toList();
+        assertEquals(listed, SecretShapes.SPACES);
+        Set<Integer> spaces = new HashSet<>();
+        listed.forEach(range -> codePoints(range).forEach(spaces::add));
+        assertEquals(22, spaces.size());
+        for (int space : spaces) {
+            for (int c = space - 1; c <= space + 1; c++) {
+                assertEquals(spaces.contains(c), SecretShapes.readings("a" + Character.toString(c) + "b").contains("a b"),
+                        "U+" + Integer.toHexString(c) + " between two letters");
+            }
+        }
+    }
+
     /** Every string vector again, as a page or a chat may hand it over: the verdict is the one of the text a person sees. */
     @Test
     void noVectorIsHiddenByAnUnseenSignAfterEveryCharacterOrByFullWidthForms() {
@@ -152,6 +168,22 @@ class SecretShapesReplayTest {
         vector.get("findings").forEach(f -> expected.add(Map.of("path", f.get("path").asString(), "rule",
                 f.get("rule").asString())));
         assertEquals(expected, found);
+    }
+
+    /** The limits every runtime keeps: what one list of findings holds, and how deep the walk reads. */
+    @Test
+    void theLimitsAreTheVectorsLimits() {
+        JsonNode limits = VECTORS.get("limits");
+        assertEquals(List.of(limits.get("findings").asInt(), limits.get("pointerCharacters").asInt(), limits.get("depth").asInt()),
+                List.of(DocumentWalk.MAX_FINDINGS, DocumentWalk.MAX_POINTER_CHARACTERS, DocumentWalk.MAX_DEPTH));
+    }
+
+    /** A document that is not there is not clean. */
+    @Test
+    void noDocumentIsAFindingAtTheRoot() {
+        assertEquals(List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", SecretShapes.unreadableMessage())), SecretShapes.issues(null));
+        assertEquals(SecretShapes.issues(null), SecretShapes.issues(tools.jackson.databind.node.MissingNode.getInstance()));
+        assertEquals(List.of(), SecretShapes.issues(JsonNodeFactory.instance.nullNode()), "JSON's null is a value that holds nothing");
     }
 
     /** Documents the shared file cannot hold. */
