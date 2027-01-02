@@ -2,6 +2,39 @@
 
 What each version brings, newest first. A version is released when its signed tag `v<version>` is in this repository.
 
+## 3.0.0
+
+- A finding names its rule: `DocumentIssue` has a fourth component, `rule`, with a rule id, or `unreadable`, `too-many` or `too-deep`
+  under `DOC_UNJUDGED`. `SecretShapes.TOO_MANY` and `SecretShapes.TOO_DEEP` stand beside `UNREADABLE`. A program reads the rule there,
+  never in the sentence.
+- A finding has a code and a place: a null code or a null path is refused with a `NullPointerException` whose sentence names it.
+- A finding as text shows the rule after the sentence, and writes a backslash as two, so the line says whether a name held a sign or
+  the letters of its number.
+- The test-jar holds the vectors, `VectorFiles` and `SecretShapesReplayTest` alone.
+- Every timed scan of the tests has one wide limit, and the scans that had a tight one read several hundred thousand characters or more.
+- GitHub's updater proposes the pins of the actions every week (`.github/dependabot.yml`); the pin of omphalos and the parent's
+  version move together, by hand.
+
+What a caller has to change:
+
+- **A record pattern.** `case DocumentIssue(String code, String path, String message)` no longer compiles: the pattern has four parts,
+  `DocumentIssue(String code, String path, String message, String rule)`. Classes compiled against 2.1.2 still link and run; what
+  follows holds for them too.
+- **Equality.** `new DocumentIssue(code, path, message)` still compiles and builds a finding whose rule is `null`. It is not equal to a
+  finding of `SecretShapes.issues`, which names its rule: a test that compares the two builds its expected finding from four parts,
+  or compares `code()`, `path()` and `message()`.
+- **The text of a finding.** `toString()` ends with `, rule=…]`, and a backslash in a name or a sentence stands twice. A program that
+  reads this line reads `rule()`, `path()` and `message()` instead.
+- **A null.** `new DocumentIssue(null, …)` and `new DocumentIssue(code, null, …)` throw a `NullPointerException`. The root is the
+  path `""`.
+- **A finding as JSON.** A program that writes a `DocumentIssue` with Jackson writes a member `rule` too, and one that reads a
+  finding without `code` or `path` is refused.
+- **The test-jar.** It no longer holds `JsonPointersTest`, `PublicSurfaceTest`, `ReadmeExampleTest`, `RepositoryFiles`,
+  `RepositoryFilesTest`, `RepositoryWordsTest` and `SecretShapesLinearTest`. A build that ran them from the test-jar
+  (`dependenciesToScan`) runs `SecretShapesReplayTest` alone.
+
+No rule changed: a text is a finding in 3.0.0 exactly when it is one in 2.1.2.
+
 ## 2.1.2
 
 - The README and `.github/CODEOWNERS` say what the rulesets of this repository hold today: the four required checks, that no

@@ -59,7 +59,7 @@ class RepositoryWordsTest {
     void theVersionOfThePomIsTheOneTheReadmeAndTheChangelogName() throws IOException {
         String pom = read("pom.xml");
         String version = pom.substring(pom.indexOf("<revision>") + "<revision>".length(), pom.indexOf("</revision>"));
-        assertEquals("2.1.2", version);
+        assertEquals("3.0.0", version);
         assertTrue(read("README.md").contains("<artifactId>iron-common-document-shapes</artifactId>\n    <version>" + version + "</version>"),
                 "the dependency of the README");
         String changelog = read("CHANGELOG.md");
