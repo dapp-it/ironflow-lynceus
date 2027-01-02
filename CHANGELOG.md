@@ -25,6 +25,11 @@ What each version brings, newest first. A version is released when its signed ta
 - `SecretShapes.UNJUDGED` holds the code `DOC_UNJUDGED`. A list of findings cannot be changed: a caller that sorts it, adds to it or
   clears it gets an `UnsupportedOperationException` and copies the list first (`new ArrayList<>(issues)`). A null where a text or a
   token belongs is refused with a `NullPointerException` whose sentence names it.
+- Git checks every text out with a line feed (`.gitattributes`), the tests read the repository with the line ends of Windows too and
+  find its root when they are started outside Maven, and `.gitignore` names `__pycache__/`.
+- The scanners are kept in this repository. The secret scan reads its lists of excuses at the base of a range, and ends with 2 and the
+  name of what to set when no range or no folder of local secret values is named. The third-party texts are judged in this repository
+  when no other is named.
 - The vectors carry the hits and near misses of these rules. Everybody who replays them in another language takes the file whole.
 
 ## 2.1.1

@@ -1,3 +1,5 @@
 # Build output: never content.
 target/
 .flattened-pom.xml
+# What Python compiles when a scanner runs on the machine.
+__pycache__/

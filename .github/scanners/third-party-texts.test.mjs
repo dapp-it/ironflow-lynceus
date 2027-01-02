@@ -13,9 +13,9 @@
 //     paper" is no author.
 // Red: the line names the file. Record whose text it is and take the text out of git.
 //
-// THIRD_PARTY_TEXTS_REPO names the checkout to judge; nothing is excused there. Without it the check judges Iron-Flow, where it is written,
-// and reads its scripts/security/third-party-texts.house.json: Iron-Flow's further names for its own side, and its files from before the rule,
-// each with the reason. That file stays in Iron-Flow; a repository cut from it carries this one alone.
+// THIRD_PARTY_TEXTS_REPO names the checkout to judge. Without it the check judges the repository this file lies in (.github/scanners/ is
+// two folders below its root). Nothing is excused in either: this repository has no further names for its own side and no file from
+// before the rule.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -24,13 +24,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OVERRIDDEN = Boolean(process.env.THIRD_PARTY_TEXTS_REPO);
 const REPO = OVERRIDDEN ? path.resolve(process.env.THIRD_PARTY_TEXTS_REPO) : HERE;
 const INPUTS = "docs/business/Inputs";
 const LIMIT = 20 * 1024;
 const TEXT = /\.(md|txt|markdown|rst|adoc)$/i;
-const HOUSE = OVERRIDDEN ? { names: [], recorded: {} } : JSON.parse(readFileSync(path.join(HERE, "scripts/security/third-party-texts.house.json"), "utf8"));
+const HOUSE = { names: [], recorded: {} };
 const OURS = new RegExp(`(${["team input", "cross-team", "user-provided", "the founder", "the owner", "AI text", ...HOUSE.names].join("|")}|(addendum|deltas|review).{0,80}\\b20\\d\\d-\\d\\d-\\d\\d)`, "i");
 const PAGE_DUMP = /^\s*===\s*PAGE\s+1\s*===/m;
 const OUTSIDE_AUTHOR = /(Herausgeber|Herausgegeben von|\bAutor(in|en)?\b|\bAuthors?\s*[:—-]|Published by|Publisher\s*:|Copyright|©|Impressum)/i;
@@ -74,7 +74,7 @@ test("the tracked tree and what is staged hold no third party's publication", ()
   assert.deepEqual(faults(REPO, listFiles(REPO), RECORDED_BEFORE_THE_RULE), []);
 });
 
-test("every file recorded before the rule is still where the list says, so the list cannot rot", { skip: OVERRIDDEN && "another repository: the list is Iron-Flow's own" }, () => {
+test("every file recorded before the rule is still where the list says, so the list cannot rot", { skip: OVERRIDDEN && "another repository: the list is this one's own" }, () => {
   for (const f of RECORDED_BEFORE_THE_RULE.keys()) assert.ok(existsSync(path.join(REPO, f)), `${f} is listed as recorded before the rule but is gone: take it off the list`);
 });
 
@@ -124,9 +124,8 @@ test("a copy whose name git would write in quotes is judged like any other, and 
   }
 });
 
-// A repository cut from Iron-Flow names itself in THIRD_PARTY_TEXTS_REPO (its CI step and its pre-push hook). Nothing was recorded before
-// the rule there, so a copy of a file Iron-Flow recorded is refused like any other. Run in a child, which this test skips, so the child
-// does not start a child of its own.
+// The CI step and the pre-push hook name the checkout in THIRD_PARTY_TEXTS_REPO. Nothing was recorded before the rule, so a copy in the
+// folder of our own inputs is refused like any other. Run in a child, which this test skips, so the child does not start a child of its own.
 test("THIRD_PARTY_TEXTS_REPO points the check at another repository, where nothing was recorded before the rule", { skip: OVERRIDDEN && "the child run" }, () => {
   const root = mkdtempSync(path.join(tmpdir(), "third-party-texts-repo-"));
   const env = { ...process.env };
@@ -149,19 +148,10 @@ test("THIRD_PARTY_TEXTS_REPO points the check at another repository, where nothi
     const dump = run(repo("dump", { "docs/notes.txt": "\n=== PAGE 1 ===\nSeite 1 von 9\n" + "w ".repeat(LIMIT) }));
     assert.notEqual(dump.status, 0, dump.stdout);
     assert.match(dump.stdout, /docs\/notes\.txt: over 20 KB and a page dump/);
-    const [recordedHere] = RECORDED_BEFORE_THE_RULE.keys();
-    const copied = run(repo("copied", { [recordedHere]: "\n=== PAGE 1 ===\nSeite 1 von 3\n" }));
+    const copied = run(repo("copied", { [`${INPUTS}/paper.txt`]: "\n=== PAGE 1 ===\nSeite 1 von 3\n" }));
     assert.notEqual(copied.status, 0, copied.stdout);
-    assert.ok(copied.stdout.includes(`${recordedHere}: no provenance line of our own`), copied.stdout);
-    // Iron-Flow's further names for its own side say nothing in another repository: they excuse no text there, and do here
-    assert.ok(HOUSE.names.length > 0);
-    for (const [n, name] of HOUSE.names.entries()) {
-      const files = { "docs/paper.md": `# A paper\n\nPublished by Somebody Inc., read by ${name}\n\n${"v ".repeat(LIMIT)}` }, dir = repo(`named-${n}`, files);
-      assert.deepEqual(faults(dir), [], `${name} names our own side in Iron-Flow`);
-      const named = run(dir);
-      assert.notEqual(named.status, 0, `${name} excuses a text in another repository`);
-      assert.match(named.stdout, /docs\/paper\.md: over 20 KB and its first lines name an outside author/);
-    }
+    assert.ok(copied.stdout.includes(`${INPUTS}/paper.txt: no provenance line of our own`), copied.stdout);
+    assert.equal(RECORDED_BEFORE_THE_RULE.size + HOUSE.names.length, 0, "this repository excuses no text");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

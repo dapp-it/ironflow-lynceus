@@ -24,7 +24,7 @@ before its kind, so the tail of a longer name is no name of its own; a protocol 
 is no path. A glob names a kind of file, no file: a name a place holds only after a glob's star (`*.test.mjs`) is no
 mark of its own there.
 
-The kit is no sealed text. Iron-Flow and the repositories cut from it carry the same scan kit byte for byte (KIT: its files, where such
+The kit is no sealed text. Iron-Flow and the repositories cut from it carry the scan kit under the same names (KIT: its files, where such
 a repository holds them and where Iron-Flow does), so a sealed note that reviews the kit would make every one of them repeat it:
  - a name of the kit (a path of KIT, a part of one, a file name of one) is no marked token;
  - one name is one mark, however the note cuts it: a token found only inside a name of the kit, or inside a longer token of the same

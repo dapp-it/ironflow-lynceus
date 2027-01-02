@@ -6,8 +6,9 @@
 #   WQ_SCAN_REPO      the checkout to scan; default, the one of the current folder
 #   WQ_SCAN_RANGE     a range <base>..HEAD, or a bare revision: everything it reaches, the root commit included. The first push of a
 #                     repository is scanned by a bare revision (HEAD): <root>..HEAD leaves the root commit out. Without it the scan reads
-#                     origin/<branch>..HEAD, <branch> its first argument (default: Iron-Flow's)
-#   WQ_SCAN_SECRETS   the folder of the local secret values; it lies on the machine only (default: Iron-Flow's own place)
+#                     origin/<branch>..HEAD, <branch> its first argument; with neither it is a wrong call (2): no branch stands in
+#   WQ_SCAN_SECRETS   the folder of the local secret values; it lies on the machine only and has no default: outside CI a scan
+#                     without it is a wrong call (2)
 #   WQ_PRIVATE_WORDS  the list of private words, outside every repository; it has no default
 #   WQ_SCAN_CI=1      in CI, where neither of those two is: leaves both checks out, says so, and ends with "CI SCAN PASSED", never with the
 #                     two words a push waits for
@@ -38,9 +39,11 @@
 #
 # A private JWK (a JSON object with a "kty" or "crv" member and a "d" member of 40+ base64url characters, a pretty-printed one and an
 # escaped one inside a JSON or YAML string too) is found by its CONTENT, whatever the file is called or whatever is around it. The one
-# exception: development keys a repository publishes on purpose. They are named in ONE list (DEV_KEY_LIST below, read at the end of the
-# range), and a hit is excused only when the file is named there AND holds the key whose public thumbprint (RFC 7638) is named for it: no
-# pattern, one file at a time. A repository without that list excuses nothing. A range that changes the list says so.
+# exception: development keys a repository publishes on purpose. They are named in ONE list (DEV_KEY_LIST below, read at the BASE of the
+# range: what was published before it), and a hit is excused only when the file is named there AND holds the key whose public thumbprint
+# (RFC 7638) is named for it: no pattern, one file at a time. A commit excuses none of its own hits: a list the range writes, or adds to,
+# says nothing about that range, and a bare revision has no base. A repository without that list excuses nothing. A range that changes
+# the list says so.
 # A private key in base64 PKCS#8 (what Java's PrivateKey.getEncoded() gives) is found by its CONTENT too, in any file, test code included,
 # with no excuse, and so are the bodies of PKCS#1 (RSA, DSA) and SEC1 (EC) keys without their PEM lines and any of the three in hex DER.
 # Not seen, decided: a bare private scalar (in hex or base64 it looks like a digest), a key cut into pieces under 40 characters, hex with
@@ -58,13 +61,15 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # range_lines.py, the rea
 REPO="${WQ_SCAN_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
 [[ -n "$REPO" && -d "$REPO" ]] || { echo "secret-scan: not inside a git checkout; set WQ_SCAN_REPO" >&2; exit 2; }
 cd "$REPO"
-COMMON="$(git rev-parse --path-format=absolute --git-common-dir)"
-MAIN_ROOT="$(dirname "$COMMON")"
-SECRETS="${WQ_SCAN_SECRETS:-$MAIN_ROOT/experiments/workqueue/secrets}"
-BRANCH=${1:-roadmap-execution-plan-phase-2}
+SECRETS="${WQ_SCAN_SECRETS:-}"
+BRANCH="${1:-}"
 CI="${WQ_SCAN_CI:-}"
 [[ -z "$CI" || "$CI" == 1 ]] || { echo "secret-scan: WQ_SCAN_CI is 1 or unset (it is '$CI')" >&2; exit 2; }
-if [[ -n "${WQ_SCAN_RANGE:-}" ]]; then R=$WQ_SCAN_RANGE; else git fetch -q origin "$BRANCH"; R="origin/$BRANCH..HEAD"; fi
+# No place of another repository stands in for an input nobody named: a scan of the wrong range, or against no values, is no scan.
+[[ -n "${WQ_SCAN_RANGE:-}" || -n "$BRANCH" ]] || { echo "secret-scan: set WQ_SCAN_RANGE (a range <base>..HEAD, or a bare revision such as HEAD), or name the branch of origin as the first argument" >&2; exit 2; }
+[[ -n "$CI" || -n "$SECRETS" ]] || { echo "secret-scan: set WQ_SCAN_SECRETS to the folder of the local secret values on this machine (a CI run says WQ_SCAN_CI=1 instead)" >&2; exit 2; }
+if [[ -n "${WQ_SCAN_RANGE:-}" ]]; then R=$WQ_SCAN_RANGE
+else git fetch -q origin "$BRANCH" || { echo "secret-scan: origin has no branch '$BRANCH' to fetch" >&2; exit 2; }; R="origin/$BRANCH..HEAD"; fi
 # A range git cannot resolve would otherwise scan an empty diff and print SCAN CLEAN.
 git rev-list --count "$R" >/dev/null || { echo "secret-scan: git cannot resolve the range '$R'" >&2; exit 2; }
 if [[ -z "$PLANTED" ]]; then
@@ -212,11 +217,20 @@ def jwk_thumbprint(jwk):
     return base64.urlsafe_b64encode(hashlib.sha256(canonical.encode()).digest()).rstrip(b"=").decode()
 
 
+def base_of(rng):
+    """The commit a range <base>..<head> starts from: what was published before the range, and so the one place a list of excuses is read.
+    None for a bare revision and for <a>...<b>, which have no such commit: nothing is excused then. A commit never excuses its own hit."""
+    base, two_dots, head = rng.partition("..")
+    return None if not two_dots or head.startswith(".") else base or "HEAD"
+
+
 def named_development_keys(rng):
-    """{file: thumbprint} of the published development keys, from the list as it stands at the end of the range; {} when it is
-    missing or unreadable (nothing is excused then: fail closed)."""
-    end = rng.split("..")[-1] or "HEAD"
-    shown = subprocess.run(["git", "show", f"{end}:{DEV_KEY_LIST}"], capture_output=True)
+    """{file: thumbprint} of the published development keys, from the list as it stands at the base of the range; {} when the range has
+    no base, or the list is missing or unreadable there (nothing is excused then: fail closed)."""
+    base = base_of(rng)
+    if base is None:
+        return {}
+    shown = subprocess.run(["git", "show", f"{base}:{DEV_KEY_LIST}"], capture_output=True)
     if shown.returncode != 0:
         return {}
     try:
@@ -429,16 +443,19 @@ def password_in_an_address(text, path):
 # The default a reference falls back to, ${NAME:-default}, ${NAME-default} or Spring's ${name:default}, where the name in it or the one the
 # reference is given to says secret. Only a default that looks drawn is a hit: 8 characters without a blank, a letter and a digit, and nothing that
 # stands for a value. Defaults without a digit (dev-only-password) pass. Test code is left out as for VALUE. The one exception: development
-# defaults named in ONE list (DEFAULTS_LIST below, read at the end of the range), each with its file, and excused in that file only. A
-# repository without that list excuses nothing, and a list that cannot be read is refused (2), never taken for an empty one.
+# defaults named in ONE list (DEFAULTS_LIST below, read at the BASE of the range, as the list of keys is), each with its file, and excused
+# in that file only. A repository without that list excuses nothing, and a list that cannot be read is refused (2), never taken for an empty one.
 DEFAULT = re.compile(r"\$(?=\{(?:(\w+):-|([A-Z_][A-Z0-9_]*)-|([A-Z_][A-Z0-9_]*|[A-Za-z_][\w-]*(?:\.[\w-]+)+):(?![-?+=]))((?:[^{}\s]|\{[^{}\s]*\})*)\})")      # ${vault:a#b} is a place in a store
 GIVEN_TO = re.compile(r"([\w.-]*)[\"'\\]*\s*[:=]\s*[\"'\\]*$")
 DEFAULTS_LIST = "scripts/security/development-defaults.json"
 
 
 def named_development_defaults(rng):
-    """{(file, SHA-256 of the default)} of the development defaults, from the list as it stands at the end of the range; empty when there is none."""
-    end = rng.split("..")[-1] or "HEAD"
+    """{(file, SHA-256 of the default)} of the development defaults, from the list as it stands at the base of the range; empty when there
+    is none, or the range has no base."""
+    end = base_of(rng)
+    if end is None:
+        return frozenset()
     if not subprocess.run(["git", "ls-tree", "--full-tree", end, "--", DEFAULTS_LIST], capture_output=True, check=True).stdout:
         return frozenset()
     shown = subprocess.run(["git", "cat-file", "blob", f"{end}:{DEFAULTS_LIST}"], capture_output=True)
@@ -605,7 +622,7 @@ def main():
         print(f"   development default (named in the list with its file; not a hit): {printable(path)}")
     for of, one in (("published development keys", DEV_KEY_LIST), ("development defaults", DEFAULTS_LIST)):
         if subprocess.run(["git", "diff", "--name-only", *ends(rng), "--", one], capture_output=True, text=True, check=True).stdout.strip():
-            print(f"   NOTE the range changes the list of {of} ({one}): judge each entry by hand")
+            print(f"   NOTE the range changes the list of {of} ({one}): it excuses nothing of this range; judge each entry by hand")
     if by_commit:
         scanned = subprocess.run(["git", "rev-list", "--count", rng], capture_output=True, text=True, check=True)
         print(f"== {scanned.stdout.strip()} commits scanned, {len(per_commit)} with hits (counts only)")

@@ -126,6 +126,19 @@ reports success. Human dignity's scan runs in the same workflow, from omphalos t
 pinned to one commit, and the workflow token can only read. CodeQL runs through GitHub's default setup, on every push
 to the default branch and on every pull request; no workflow file of this repository holds it.
 
+The `scans` workflow runs the three scanners of `.github/scanners/`, and each tests itself before it scans. The same by hand, in the
+folder of this repository (the local secret values, the private words and the sealed texts lie on a maintainer's machine only; the
+pre-push hook in `.githooks/` scans with them):
+
+```bash
+WQ_SCAN_CI=1 WQ_SCAN_RANGE=HEAD bash .github/scanners/secret-scan.sh
+node --test .github/scanners/third-party-texts.test.mjs
+python3 -I .github/scanners/sealed-scan.py selftest
+```
+
+A scan without a range, or outside CI without the folder of the local secret values, ends with 2 and names what to set. The secret scan
+reads its two lists of excuses at the base of a range, so no commit excuses its own hit.
+
 No workflow publishes the library yet: the pom names no `distributionManagement` until a release job exists.
 
 Releases follow semantic versioning. A version is released when its signed tag `v<version>` is in this repository.
