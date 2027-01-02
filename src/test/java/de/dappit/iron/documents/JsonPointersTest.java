@@ -30,26 +30,26 @@ class JsonPointersTest {
             String pointer = JsonPointers.of(List.of("a" + (char) c + "b"));
             DocumentIssue issue = new DocumentIssue("CODE", pointer, "a sentence" + (char) c);
             String shown = String.format("\\u%04x", c);
-            assertEquals("DocumentIssue[code=CODE, path=/a" + shown + "b, message=a sentence" + shown + "]", issue.toString());
+            assertEquals("DocumentIssue[code=CODE, path=/a" + shown + "b, message=a sentence" + shown + ", rule=null]", issue.toString());
             assertEquals("/a" + (char) c + "b", issue.path());
         }
         // beyond the first 65536 characters: a tag, a shorthand format control, a musical one; each is one sign and stands as its number
         for (int c : new int[] {0xE0041, 0xE0001, 0x1BCA0, 0x1D173}) {
             DocumentIssue issue = new DocumentIssue("CODE", JsonPointers.of(List.of("a" + Character.toString(c) + "b")), "m");
-            assertEquals("DocumentIssue[code=CODE, path=/a" + String.format("\\u{%x}", c) + "b, message=m]", issue.toString());
+            assertEquals("DocumentIssue[code=CODE, path=/a" + String.format("\\u{%x}", c) + "b, message=m, rule=null]", issue.toString());
             assertEquals("/a" + Character.toString(c) + "b", issue.path());
         }
         // half of such a sign alone is no character
-        assertEquals("DocumentIssue[code=CODE, path=/a\\ud800b\\udc41, message=m]",
+        assertEquals("DocumentIssue[code=CODE, path=/a\\ud800b\\udc41, message=m, rule=null]",
                 new DocumentIssue("CODE", JsonPointers.of(List.of("a\uD800b\uDC41")), "m").toString());
-        assertEquals("DocumentIssue[code=CODE, path=/a\uD83D\uDE00b, message=m]",
+        assertEquals("DocumentIssue[code=CODE, path=/a\uD83D\uDE00b, message=m, rule=null]",
                 new DocumentIssue("CODE", JsonPointers.of(List.of("a\uD83D\uDE00b")), "m").toString(), "a sign one sees stays as it is");
-        assertEquals("DocumentIssue[code=CODE, path=/a b~0~1\u00e4\u00a0\\\\n, message=null]",
+        assertEquals("DocumentIssue[code=CODE, path=/a b~0~1\u00e4\u00a0\\\\n, message=null, rule=null]",
                 new DocumentIssue("CODE", JsonPointers.of(List.of("a b~/\u00e4\u00a0\\n")), null).toString(), "a backslash stands twice, every other character as it is");
         // a name that holds a backslash, a u and four digits is not the sign with that number: the line says which of the two it was
         String written = new DocumentIssue("CODE", JsonPointers.of(List.of("a\\u000ab")), "m").toString();
         String sign = new DocumentIssue("CODE", JsonPointers.of(List.of("a\nb")), "m").toString();
-        assertEquals("DocumentIssue[code=CODE, path=/a\\\\u000ab, message=m]", written);
-        assertEquals("DocumentIssue[code=CODE, path=/a\\u000ab, message=m]", sign);
+        assertEquals("DocumentIssue[code=CODE, path=/a\\\\u000ab, message=m, rule=null]", written);
+        assertEquals("DocumentIssue[code=CODE, path=/a\\u000ab, message=m, rule=null]", sign);
     }
 }

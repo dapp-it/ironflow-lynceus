@@ -70,8 +70,9 @@ have already.
   with one of the code `DOC_UNJUDGED` at the root (`too-many`): the rest was not judged. An array or object below 1,000 levels is a
   finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched. `SecretShapes.UNJUDGED` holds that code. A list of findings
   cannot be changed, and it holds one finding per member: two members of one object whose names are shaped like a secret are two equal findings at that object.
-- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence), on one line as text, and the one builder of its
-  pointer.
+- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence, rule), on one line as text, and the one builder of its
+  pointer. A program reads the rule from `rule()`, never from the sentence: a rule id, or `unreadable`, `too-many` or `too-deep` under
+  `DOC_UNJUDGED` (`SecretShapes.UNREADABLE`, `TOO_MANY`, `TOO_DEEP`). A finding has a code and a place; a null for either is refused.
 - **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses, the closed lists of the unseen
   signs and the spaces, and the limits, so that the same rules written in another language replay the same file. Every value in it, and in the tests, is
   invented, reserved or published as an example; none opens anything or belongs to anybody. With the tests run the guards of

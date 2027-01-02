@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
@@ -52,5 +54,46 @@ class PublicSurfaceTest {
         List<DocumentIssue> issues = SecretShapes.issues(document);
         assertEquals(List.of("/a", "/a"), issues.stream().map(DocumentIssue::path).toList());
         assertEquals(issues.get(0), issues.get(1));
+    }
+
+    /** A finding says which rule made it, beside its sentence: a rule of the list, or one of the three that say what was not judged. */
+    @Test
+    void aFindingNamesItsRule() {
+        ObjectNode found = NODES.objectNode();
+        found.put("a", "host=db;password=x");
+        DocumentIssue secret = SecretShapes.issues(found).getFirst();
+        assertEquals("connection-password", secret.rule());
+        assertTrue(SecretShapes.RULE_IDS.contains(secret.rule()));
+        assertEquals(SecretShapes.message(secret.rule()), secret.message());
+        assertEquals(SecretShapes.UNREADABLE, SecretShapes.issues(null).getFirst().rule());
+        assertEquals(SecretShapes.UNREADABLE, SecretShapes.issues(NODES.binaryNode(new byte[] {1})).getFirst().rule());
+        assertEquals(List.of("unreadable", "too-many", "too-deep"), List.of(SecretShapes.UNREADABLE, SecretShapes.TOO_MANY, SecretShapes.TOO_DEEP));
+
+        JsonNode deep = NODES.textNode("x");
+        for (int i = 0; i <= DocumentWalk.MAX_DEPTH; i++) {
+            deep = NODES.arrayNode().add(deep);
+        }
+        DocumentIssue tooDeep = SecretShapes.issues(deep).getLast();
+        assertEquals(List.of(SecretShapes.UNJUDGED, SecretShapes.TOO_DEEP), List.of(tooDeep.code(), tooDeep.rule()));
+
+        ArrayNode many = NODES.arrayNode();
+        for (int i = 0; i <= DocumentWalk.MAX_FINDINGS; i++) {
+            many.add("pwd=x");
+        }
+        DocumentIssue tooMany = SecretShapes.issues(many).getLast();
+        assertEquals(List.of(SecretShapes.UNJUDGED, SecretShapes.TOO_MANY), List.of(tooMany.code(), tooMany.rule()));
+    }
+
+    /** A finding has a code and a place; a check beside this one that names no rule builds it from three parts. */
+    @Test
+    void aFindingWithoutACodeOrAPlaceIsRefusedWithASentence() {
+        assertTrue(assertThrows(NullPointerException.class, () -> new DocumentIssue(null, "", "m", "r")).getMessage().startsWith("code: "));
+        assertTrue(assertThrows(NullPointerException.class, () -> new DocumentIssue("C", null, "m", "r")).getMessage().startsWith("path: "));
+        assertTrue(assertThrows(NullPointerException.class, () -> new DocumentIssue("C", null, "m")).getMessage().startsWith("path: "));
+        DocumentIssue beside = new DocumentIssue("C", "/a", "m");
+        assertEquals(null, beside.rule());
+        assertEquals(new DocumentIssue("C", "/a", "m", null), beside);
+        assertEquals("DocumentIssue[code=C, path=/a, message=m, rule=null]", beside.toString());
+        assertEquals("DocumentIssue[code=C, path=/a, message=m, rule=jwt]", new DocumentIssue("C", "/a", "m", "jwt").toString());
     }
 }
