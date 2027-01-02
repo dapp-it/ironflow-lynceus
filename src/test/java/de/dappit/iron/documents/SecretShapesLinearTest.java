@@ -39,45 +39,51 @@ class SecretShapesLinearTest {
     private static final Pattern JWT_REGEX = Pattern
             .compile("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.(?:[A-Za-z0-9_-]{4,}|(?![A-Za-z0-9_-]))");
 
+    /**
+     * The limit of one scan of about a million characters. It is wide, because a busy machine is no fault of a rule: a linear scan takes
+     * a fraction of a second, and one that read a run again from each of its starts would take minutes.
+     */
+    private static final Duration LIMIT = Duration.ofSeconds(20);
+
     private static void within(Duration limit, String about, Runnable scan) {
         assertTimeoutPreemptively(limit, scan::run, about);
     }
 
     @Test
     void aLongRunOfJwtHeadersIsScannedInLinearTime() {
-        String turnCap = EYJ.repeat(11_000);
-        within(Duration.ofMillis(500), "33 K characters of the header start: " + turnCap.length(),
+        String turnCap = EYJ.repeat(110_000);
+        within(LIMIT, "330 K characters of the header start: " + turnCap.length(),
                 () -> assertNull(SecretShapes.rule(turnCap)));
-        String past = EYJ.repeat(33_000);
-        within(Duration.ofSeconds(1), "100 K characters of the header start: " + past.length(),
+        String past = EYJ.repeat(330_000);
+        within(LIMIT, "a million characters of the header start: " + past.length(),
                 () -> assertNull(SecretShapes.rule(past)));
-        String dots = (EYJ + "abcd.").repeat(30_000);
-        within(Duration.ofSeconds(1), "a header and a payload over and over",
+        String dots = (EYJ + "abcd.").repeat(150_000);
+        within(LIMIT, "a header and a payload over and over",
                 () -> assertEquals("jwt", SecretShapes.rule(dots)));
-        String openSecond = EYJ + "abcd." + EYJ.repeat(30_000);
-        within(Duration.ofSeconds(1), "a second run that never ends",
+        String openSecond = EYJ + "abcd." + EYJ.repeat(150_000);
+        within(LIMIT, "a second run that never ends",
                 () -> assertNull(SecretShapes.rule(openSecond)));
-        String shortThird = (EYJ + "abcd.xxxx.ab ").repeat(15_000);
-        within(Duration.ofSeconds(1), "a third run one character short, over and over",
+        String shortThird = (EYJ + "abcd.xxxx.ab ").repeat(75_000);
+        within(LIMIT, "a third run one character short, over and over",
                 () -> assertNull(SecretShapes.rule(shortThird)));
-        assertEquals("jwt", SecretShapes.rule(EYJ.repeat(50_000) + ".abcd.abcd"),
+        assertEquals("jwt", SecretShapes.rule(EYJ.repeat(300_000) + ".abcd.abcd"),
                 "the match is still found at the end of a long run");
     }
 
     @Test
     void aLongRunOfSchemeCharactersIsScannedInLinearTime() {
         for (String run : new String[] {"a", "a1", "ab+", "x.-"}) {
-            String text = run.repeat(40_000 / run.length());
-            within(Duration.ofSeconds(1), "a run of " + text.length() + " characters",
+            String text = run.repeat(1_000_000 / run.length());
+            within(LIMIT, "a run of " + text.length() + " characters",
                     () -> assertNull(SecretShapes.rule(text)));
         }
-        String many = "a://".repeat(25_000);
-        within(Duration.ofSeconds(1), "many scheme separators and no userinfo",
+        String many = "a://".repeat(250_000);
+        within(LIMIT, "many scheme separators and no userinfo",
                 () -> assertNull(SecretShapes.rule(many)));
-        String userinfoRun = "a://" + "b".repeat(100_000);
-        within(Duration.ofSeconds(1), "an open userinfo with no at sign",
+        String userinfoRun = "a://" + "b".repeat(1_000_000);
+        within(LIMIT, "an open userinfo with no at sign",
                 () -> assertNull(SecretShapes.rule(userinfoRun)));
-        assertEquals("url-userinfo", SecretShapes.rule("a".repeat(40_000) + "://user@host"),
+        assertEquals("url-userinfo", SecretShapes.rule("a".repeat(1_000_000) + "://user@host"),
                 "the match is still found at the end of a long run");
     }
 
@@ -85,8 +91,8 @@ class SecretShapesLinearTest {
     void theSigningKeyTokenWasNeverQuadraticAndStaysSo() {
         for (String unit : new String[] {"signkey-a-", "signkey-", "signkey-abc-" + "0123456789abcdef012-",
                 "signkey-a-" + "0123456789abcdef012"}) {
-            String text = unit.repeat(100_000 / unit.length());
-            within(Duration.ofSeconds(1), "signkey texts of " + text.length() + " characters, unit " + unit,
+            String text = unit.repeat(1_000_000 / unit.length());
+            within(LIMIT, "signkey texts of " + text.length() + " characters, unit " + unit,
                     () -> SecretShapes.rule(text));
         }
         assertEquals("token-prefix", SecretShapes.rule("signkey-ab-" + "0123456789abcdef0123"));

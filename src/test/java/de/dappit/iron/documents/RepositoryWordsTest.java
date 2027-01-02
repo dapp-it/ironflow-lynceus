@@ -72,4 +72,17 @@ class RepositoryWordsTest {
         assertFalse(owners.contains("requires a code owner's review"), "the ruleset requires no code owner's review");
         assertTrue(owners.contains("does not require"), "asked for, not required");
     }
+
+    /** The test-jar is for the programs that replay the vectors: it holds the vectors, their reader and the replay, and no other test. */
+    @Test
+    void theTestJarHoldsTheVectorsTheirReaderAndTheReplayAlone() throws IOException {
+        String pom = read("pom.xml");
+        String jar = pom.substring(pom.indexOf("<id>vectors-test-jar</id>"), pom.indexOf("</execution>", pom.indexOf("<id>vectors-test-jar</id>")));
+        List<String> includes = new java.util.ArrayList<>();
+        java.util.regex.Matcher include = java.util.regex.Pattern.compile("<include>([^<]+)</include>").matcher(jar);
+        while (include.find()) {
+            includes.add(include.group(1));
+        }
+        assertEquals(List.of("vectors/**", "de/dappit/iron/documents/VectorFiles.class", "de/dappit/iron/documents/SecretShapesReplayTest.class"), includes);
+    }
 }
