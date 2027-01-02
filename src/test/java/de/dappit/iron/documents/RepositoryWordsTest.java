@@ -85,4 +85,21 @@ class RepositoryWordsTest {
         }
         assertEquals(List.of("vectors/**", "de/dappit/iron/documents/VectorFiles.class", "de/dappit/iron/documents/SecretShapesReplayTest.class"), includes);
     }
+
+    /** Somebody moves the pins: GitHub's updater proposes the actions' commits every week, and the file says which pin a person moves. */
+    @Test
+    void theActionsPinsHaveAnUpdaterAndTheOmphalosPinIsMovedByHand() throws IOException {
+        String updater = read(".github/dependabot.yml");
+        assertTrue(updater.contains("package-ecosystem: github-actions"), "the actions' pins are proposed");
+        assertTrue(updater.contains("dependency-name: \"dapp-it/ironflow-omphalos*\""), "the pin of omphalos is left to a person");
+        assertFalse(updater.contains("package-ecosystem: maven"), "no registry holds the parent, so no updater reads the pom");
+        String readme = read("README.md");
+        assertTrue(readme.contains(".github/dependabot.yml"), "the README says who moves the pins");
+        String ci = read(".github/workflows/ci.yml");
+        String commit = ci.substring(ci.indexOf("dignity-scan.yml@") + 17, ci.indexOf("dignity-scan.yml@") + 57);
+        assertEquals(2, ci.split(commit, -1).length - 1, "both reusable workflows are called by one commit of omphalos");
+        String release = ci.substring(ci.indexOf("# v", ci.indexOf(commit)) + 3).lines().findFirst().orElseThrow().strip();
+        assertTrue(read("pom.xml").contains("<artifactId>iron-open-parent</artifactId>\n        <version>" + release + "</version>"),
+                "the parent's version is the release of omphalos the workflows name: " + release);
+    }
 }

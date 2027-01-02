@@ -124,7 +124,8 @@ On GitHub, the `tests` workflow runs the same through the reusable workflow of i
 it, which first builds the open parent and the guards from that same commit, so no registry is asked for them. A run
 that executed fewer tests than the floor in `.github/workflows/ci.yml` is red, even when Maven
 reports success. Human dignity's scan runs in the same workflow, from omphalos too. Every action a workflow uses is
-pinned to one commit, and the workflow token can only read. CodeQL runs through GitHub's default setup, on every push
+pinned to one commit, and the workflow token can only read. GitHub's updater proposes the next commit of each action every week
+([.github/dependabot.yml](.github/dependabot.yml)); the pin of omphalos and the parent's version move together, by hand. CodeQL runs through GitHub's default setup, on every push
 to the default branch and on every pull request; no workflow file of this repository holds it.
 
 The `scans` workflow runs the three scanners of `.github/scanners/`, and each tests itself before it scans. The same by hand, in the
