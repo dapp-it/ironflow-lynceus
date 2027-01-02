@@ -3,6 +3,7 @@
 
 package de.dappit.iron.documents;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +45,15 @@ class RepositoryWordsTest {
             assertFalse(readme.contains(gone), "the README says no more: " + gone);
         }
         assertTrue(readme.contains("CodeQL runs"), "CodeQL runs today");
+    }
+
+    /** The README describes the rule of a URL as the vectors pin it: a user is a finding, with a password or without. */
+    @Test
+    void theReadmeSaysThatAUserInAUrlIsFoundWithoutAPasswordToo() throws IOException {
+        String readme = read("README.md");
+        assertTrue(readme.contains("the userinfo of a URL (a user, with or without a password)"), "what url-userinfo reads");
+        assertFalse(readme.contains("a user and password in a URL"), "a password is not needed for a finding");
+        assertEquals("url-userinfo", SecretShapes.rule("ssh://git@host/repository.git"), "as the README says");
     }
 
     @Test

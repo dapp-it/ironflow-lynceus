@@ -57,10 +57,11 @@ have already.
 ## What it is
 
 - **`SecretShapes`**: a member's name or a string shaped like a credential, by seven closed rules in one order: a PEM or
-  OpenPGP private key, a JSON Web Token (signed, or unsecured with an empty signature), a known token prefix, a user and password in a URL,
+  OpenPGP private key, a JSON Web Token (signed, or unsecured with an empty signature), a known token prefix, the userinfo of a URL (a user, with or without a password),
   the credentials of an `Authorization` header (of any scheme after the header's name, and after `Bearer` or `Basic` without it), a password
   after `password=`, `passwd=` or `pwd=` (in a connection string, a property or an option), and a long run of high entropy: whole, between two
-  slashes, or any 32 characters in a row between them, drawn as base64, hex, or letters of one case and digits (base32, base36). A W3C trace context (`traceparent`) alone is none. Every rule reads a text as it is
+  slashes, or any 32 characters in a row between them, drawn as base64, hex, or letters of one case and digits (base32, base36). A W3C trace context (`traceparent`) alone is none. Words after `Basic` or `Bearer` without the header's name are prose, a value that is one reference (`${name}`, `{{ name }}`),
+  empty quotes or a mask of one sign (`""`, `***`) is no password. Every rule reads a text as it is
   written and without the signs nobody sees (a zero-width space, a soft hyphen, a mark of direction and the others of a closed
   list), and each of the two once more with its full-width letters, digits and signs as ASCII and every other space as a space. What one of the four shows is
   found. There is no override: a false positive is fixed by rewording. A value that cannot be read as text is a finding of its
@@ -88,8 +89,15 @@ The artifact is `de.dappit:iron-common-document-shapes`; its test-jar has the ty
 - Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. A key
   shorter than 32 characters without a known prefix (so also a longer one that a dot, an equals sign or a blank cuts into shorter pieces), a
   key with a slash in it beside other characters of its run, and 32 small letters and digits whose digits stand in fewer than three places
-  (a word and a number are written so) are not found.
-- Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found.
+  (a word and a number are written so) are not found. Words after `Basic` or `Bearer` without the header's name, and after another scheme
+  behind the header's name, are prose and not credentials when each is a word of one closed list (`proseWords` in the vectors:
+  authentication, configuration, information and the like), in small letters, in capitals or with one capital first, alone or joined
+  by hyphens. After `Authorization` and `Basic` or `Bearer` every run is credentials.
+  A password that is one sign repeated (`******`), and a password written as a reference (`${…}`, `{{ … }}`) with nothing
+  but a quote or a closing bracket after it, are taken for a mask and a reference.
+- Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found. So is
+  a URL with a user and no password, such as a git remote `ssh://git@host/…`, and a long name or path in mixed case that holds a
+  digit, such as `getCustomerOrdersByRegionAndQuarter2024Handler`.
 - Not a search for personal data: a name, an address or a telephone number is no finding.
 - Not a gate: it finds the places, and the program that calls it decides what follows from them.
 - Not a redactor and not a store: it changes nothing and keeps nothing.

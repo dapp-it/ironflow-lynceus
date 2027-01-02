@@ -12,8 +12,17 @@ What each version brings, newest first. A version is released when its signed ta
 - `connection-password` reads `password=`, `passwd=` and `pwd=` wherever the word stands: after a dot, a low line, a hyphen, a quote, a
   bracket, a colon or letters.
 - `high-entropy` judges 32 characters in a row that are letters of one case and digits: capitals and digits, and small letters and digits
-  whose digits stand in three places or more. Lower-case base32 is found.
-- The vectors carry the hits and near misses of these four rules. Everybody who replays them in another language takes the file whole.
+  whose digits stand in three places or more.
+- `auth-header` reads words of a closed list after `Basic` or `Bearer` as prose where no header's name stands before them: "basic
+  authentication" is no finding. The vectors hold the list (`proseWords`); a word it does not hold is credentials. After
+  `Authorization` and `Basic` or `Bearer` every run is credentials.
+- `connection-password` takes a value that is one reference (`${name}`, `{{ name }}`), empty quotes or a mask of one sign (`""`, `***`)
+  for no password. After a reference only a quote or a closing bracket may stand: `${NAME}plus-text`, `${NAME},text` and
+  `${NAME:-default}` are values, and so are signs that differ. A quote in a value opens a stretch that is read to the quote that closes it, over
+  blanks and line breaks, with a reference in it or without.
+- The README says what `url-userinfo` reads: a user, with or without a password. `ssh://git@host/…` is a known false positive.
+- A finding as text shows a sign beyond the first 65536 characters that nobody sees as its number, and half of a surrogate pair alone too.
+- The vectors carry the hits and near misses of these rules. Everybody who replays them in another language takes the file whole.
 
 ## 2.1.1
 

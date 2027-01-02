@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,7 +27,8 @@ import tools.jackson.databind.JsonNode;
  * reads a text as it is written, without the signs nobody sees, and with its full-width forms as ASCII ({@code readings()}), so a zero-width
  * space inside a token hides it from none of them. No
  * {@code \s} and no case-insensitive flag anywhere: regular-expression engines disagree on both beyond ASCII, so every class is
- * spelled out. The {@code jwt} and {@code url-userinfo} rules are linear scans ({@code jwt()}, {@code urlUserinfo()}), not regexes:
+ * spelled out. A run of words of a closed list after a scheme's name is prose, and a value that is one reference, empty quotes or a mask of one sign is no password
+ * ({@code wordsOfProse}, {@code REFERENCE}). The {@code jwt} and {@code url-userinfo} rules are linear scans ({@code jwt()}, {@code urlUserinfo()}), not regexes:
  * both regexes backtrack from every start of a long run (33 K characters of {@code eyJ} took 1.1 s, four times as long per
  * doubling), and a scan nothing interrupts pins the thread of whoever scans a hostile document text. Their verdicts are the
  * regexes', pinned by the vectors and by SecretShapesLinearTest.
@@ -100,12 +102,8 @@ public final class SecretShapes {
             new Rule("jwt", SecretShapes::jwt),
             Rule.of("token-prefix", Pattern.compile(String.join("|", TOKEN_PREFIXES))),
             new Rule("url-userinfo", SecretShapes::urlUserinfo),
-            Rule.of("auth-header", Pattern.compile(
-                    "(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][\"']?[ \\t]*[:=][ \\t]*[\"']?[A-Za-z][A-Za-z0-9_-]*"
-                    + "|[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[ \\t]+[A-Za-z0-9._~+/-]{8,}")),
-            Rule.of("connection-password", Pattern.compile(
-                    "([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])"
-                    + "[ \\t]*=[ \\t]*[^;& \\t\\r\\n]")));
+            new Rule("auth-header", SecretShapes::authHeader),
+            new Rule("connection-password", SecretShapes::connectionPassword));
 
     /** Every rule id, in the order they are tried. */
     public static final List<String> RULE_IDS;
@@ -116,6 +114,32 @@ public final class SecretShapes {
         RULE_IDS = List.copyOf(ids);
     }
 
+    /** A scheme's name, after the header's name (group 1) or Bearer and Basic alone, blanks, and the run of its credentials (group 2). */
+    private static final Pattern AUTH_HEADER = Pattern.compile(
+            "(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][\"']?[ \\t]*[:=][ \\t]*[\"']?([A-Za-z][A-Za-z0-9_-]*)"
+            + "|[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[ \\t]+([A-Za-z0-9._~+/-]{8,})");
+    /** The word of a password, its equals sign and the blanks around it: the value begins where the match ends. */
+    private static final Pattern PASSWORD_IS = Pattern.compile(
+            "(?:[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[ \\t]*=[ \\t]*");
+    /**
+     * One reference at the start of a value: {@code ${name}} or {@code {{ name }}}. A name is letters, digits, dots, low
+     * lines and hyphens: a default ({@code ${NAME:-default}}) is no name.
+     */
+    private static final Pattern REFERENCE = Pattern.compile("\\$\\{[A-Za-z0-9_.-]+\\}|\\{\\{[ \\t]*[A-Za-z0-9_.-]+[ \\t]*\\}\\}");
+    /**
+     * The words that are prose after a scheme's name: the list {@code proseWords} of secret-shape-vectors.json, in its order, in small
+     * letters. A word that the list does not hold is credentials, so letters that were drawn are never taken for a word.
+     */
+    static final List<String> PROSE_WORDS = List.of(
+            "access", "account", "accounts", "and", "auth", "authentication", "authorisation", "authorization", "bonds", "certificate",
+            "certificates", "challenge", "concepts", "configuration", "configured", "credentials", "documentation", "example", "examples",
+            "features", "for", "format", "functionality", "header", "headers", "http", "information", "instructions", "instrument", "instruments",
+            "knowledge", "of", "operations", "overview", "page", "pre", "principles", "realm", "required", "requirements", "scheme", "schemes",
+            "securities", "security", "services", "settings", "setup", "shares", "structure", "support", "token", "tokens", "understanding", "usage",
+            "validation");
+    private static final Set<String> PROSE = Set.copyOf(PROSE_WORDS);
+    /** The longest word of {@link #PROSE_WORDS}: a longer run of letters is none of them. */
+    private static final int PROSE_LETTERS = PROSE_WORDS.stream().mapToInt(String::length).max().orElse(0);
     private static final Pattern UNSEEN = Pattern.compile(codePoints(UNSEEN_SIGNS) + "+");
     private static final Pattern SPACE = Pattern.compile(codePoints(SPACES));
     private static final Pattern RUN = Pattern.compile("[A-Za-z0-9+/_-]{" + MIN_RUN + ",}");
@@ -282,6 +306,139 @@ public final class SecretShapes {
             }
         }
         return false;
+    }
+
+    /**
+     * The {@code auth-header} rule: the credentials of an {@code Authorization} header. After the header's name and a colon or an equals sign
+     * any scheme is read; without the name, Bearer and Basic are. The credentials are a run of eight characters or more after blanks or tabs.
+     * After the header's name and Bearer or Basic the run is credentials, whatever it holds. After another scheme, and after Bearer or Basic
+     * without the header's name, a run of words of {@link #PROSE_WORDS} is prose, not credentials ({@code wordsOfProse}); the search goes on one
+     * character after the start of such a match, so credentials behind prose are found. A run is read by two starts at most (the header's
+     * name, and the scheme in it), so the time is linear in the text.
+     */
+    private static boolean authHeader(String text) {
+        Matcher header = AUTH_HEADER.matcher(text);
+        for (int from = 0; from <= text.length() && header.find(from); from = header.start() + 1) {
+            String scheme = header.group(1);
+            if (scheme != null && (scheme.equalsIgnoreCase("Bearer") || scheme.equalsIgnoreCase("Basic"))
+                    || !wordsOfProse(text, header.start(2), header.end(2))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the run from {@code start} to {@code end} is words of prose: without the full stops at its end, it is words joined by hyphens,
+     * each a word of {@link #PROSE_WORDS} written in small letters, in capitals, or with one capital first.
+     */
+    private static boolean wordsOfProse(String text, int start, int end) {
+        while (end > start && text.charAt(end - 1) == '.') {
+            end--;
+        }
+        int word = start;
+        int capitals = 0;
+        for (int i = start; i <= end; i++) {
+            char c = i < end ? text.charAt(i) : '-';
+            if (c == '-') {
+                int letters = i - word;
+                if (letters == 0 || capitals != 0 && capitals != letters && !(capitals == 1 && text.charAt(word) <= 'Z')
+                        || !PROSE.contains(small(text.substring(word, i)))) {
+                    return false;
+                }
+                word = i + 1;
+                capitals = 0;
+            } else if (!isAsciiLetter(c) || i - word >= PROSE_LETTERS) {
+                return false;
+            } else {
+                capitals += c <= 'Z' ? 1 : 0;
+            }
+        }
+        return true;
+    }
+
+    /** Letters of ASCII in small letters. */
+    private static String small(String letters) {
+        char[] small = letters.toCharArray();
+        for (int i = 0; i < small.length; i++) {
+            small[i] = small[i] <= 'Z' ? (char) (small[i] + ('a' - 'A')) : small[i];
+        }
+        return new String(small);
+    }
+
+    /**
+     * The {@code connection-password} rule: the word password, passwd or pwd in any case, an equals sign with blanks or tabs around it, and a
+     * value. A value goes to a semicolon, an ampersand, a blank, a tab or a line break. A quote in it opens a stretch that goes to the same
+     * quote, over blanks, tabs, line breaks, semicolons and ampersands, and the value goes on from there; a quote behind a backslash closes
+     * nothing, and a quote directly after a reference closes the text around it. Two values are none:
+     * <ul>
+     * <li>one reference ({@link #REFERENCE}), in quotes or not, and after it nothing but what closes the text around it: a quote, a closing
+     * bracket or brace. A letter, a digit or another sign after the reference, a comma too, makes it a value;</li>
+     * <li>quotes and one sign, as often as it stands: empty quotes, a second equals sign, a question mark, a mask of stars. Signs that differ
+     * are a value.</li>
+     * </ul>
+     * A value is read to its first character that makes it one, and no word of the rule stands among signs, blanks and line breaks, so the
+     * time is linear in the text.
+     */
+    private static boolean connectionPassword(String text) {
+        Matcher word = PASSWORD_IS.matcher(text);
+        Matcher reference = REFERENCE.matcher(text);
+        while (word.find()) {
+            int at = word.end();
+            char quote = at < text.length() && isQuote(text.charAt(at)) ? text.charAt(at) : 0;
+            boolean open = quote != 0;
+            int from = open ? at + 1 : at;
+            boolean referred = reference.region(from, text.length()).lookingAt();
+            char mask = 0;
+            for (int i = referred ? reference.end() : from; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (!open && endsValue(c)) {
+                    break;
+                }
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                    continue;
+                }
+                if (!isAsciiSign(c)) {
+                    return true;
+                }
+                if (open && c == quote) {
+                    open = false;
+                    continue;
+                }
+                if (open && c == '\\' && i + 1 < text.length() && text.charAt(i + 1) == quote) {
+                    i++;
+                }
+                if (referred) {
+                    if ("\"'`)]}".indexOf(c) < 0) {
+                        return true;
+                    }
+                } else if (isQuote(c)) {
+                    if (!open) {
+                        open = true;
+                        quote = c;
+                    }
+                } else {
+                    if (mask != 0 && c != mask) {
+                        return true;
+                    }
+                    mask = c;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isQuote(char c) {
+        return c == '"' || c == '\'' || c == '`';
+    }
+
+    private static boolean endsValue(char c) {
+        return c == ';' || c == '&' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    /** A character of ASCII one sees that is no letter and no digit. */
+    private static boolean isAsciiSign(char c) {
+        return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~';
     }
 
     private static boolean isAsciiLetter(char c) {

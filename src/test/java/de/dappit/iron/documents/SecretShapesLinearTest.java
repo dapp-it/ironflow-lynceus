@@ -222,6 +222,71 @@ class SecretShapesLinearTest {
                 "the match is still found at the end of the line");
     }
 
+    /** Every family of token prefixes, a trace context and the start of a key's header: a text of near misses is read once. */
+    @Test
+    void everyTokenFamilyATraceContextAndAHeadersStartAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("AK" + "IA", "AS" + "IA0", "xox" + "b-", "xox" + "a.", "gl" + "pat-", "gl" + "pat-a", "np" + "m_", "np" + "m_a1",
+                "sk" + "_live_", "rk" + "_live_a", "00-", "0a-", "00-0123456789abcdef", "-----BEGIN PRIVATE KE", "-----BEGIN PRIVATE KE-----",
+                "Bearer x.", "Bearer x....... ", "pwd={{ name ", "pwd=\" ", "pwd=\";", "pwd=${X},", "pwd=${X}\"", "pwd=\"${X} ", "pwd=\"\n", "pwd=\"* ",
+                "pwd=`${X}` ", "Basic settings-page ", "Bearer authenticationx ", "pwd=\"\"\" ", "pwd=*\" ", "pwd=\"\\\" ", "pwd=\"'\n")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("AK" + "IA", "xox" + "b-", "gl" + "pat-", "np" + "m_", "sk" + "_live_", "00-", "Bearer x", "pwd={{ name", "pwd=\"", "pwd=${X}", "pwd=\"${X}", "pwd=\"*")) {
+            for (String sign : List.of("a", "0", "-", ".", " ", "}", "\"", ",", "\n", "* ", "\" ", "\"\"\"\n", "\\\"", "'\" ")) {
+                within(Duration.ofSeconds(20), "a million of " + sign + " after " + start, () -> SecretShapes.rule(start + sign.repeat(million)));
+            }
+        }
+        assertEquals("connection-password", SecretShapes.rule("pwd=${X}, ".repeat(million / 10) + "pwd=${X},x"), "the match is still found at the end of the line");
+        assertEquals("auth-header", SecretShapes.rule("Bearer straightforward ".repeat(million / 23) + "Bearer " + "q".repeat(21)),
+                "the match is still found at the end of the line");
+    }
+
+    /** A finding as text and a pointer are made in one pass over a name, whatever the name holds. */
+    @Test
+    void aFindingAsTextAndAPointerAreMadeInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("a", "\u0000", "\u200B", "\u2028", "\uDB40\uDC41", "\uD83D", "\uDC41", "\\u", "~", "/", "~1")) {
+            String name = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a finding as text, a name of the unit U+" + Integer.toHexString(unit.codePointAt(0)),
+                    () -> new DocumentIssue("CODE", name, name).toString());
+            within(Duration.ofSeconds(20), "a pointer, a token of the unit U+" + Integer.toHexString(unit.codePointAt(0)),
+                    () -> JsonPointers.of(List.of(JsonPointers.escape(name), name)));
+        }
+        within(Duration.ofSeconds(20), "a pointer of a million tokens", () -> JsonPointers.of(java.util.Collections.nCopies(million, "a/~")));
+    }
+
+    /** Prose after a scheme's name, references and empty values after a password's word, and names in mixed case: each is read once. */
+    @Test
+    void proseReferencesAndNamesAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("basic authentication ", "Bearer information", "bearer bearer ", "Authorization: Bearer documentation ", "basic a-",
+                "Basic  ", "basic authentication.", "pwd=${X} ", "password=\"\" ", "pwd==", "pwd=${", "pwd={{", "password={{ x }} ", "pwd=?;",
+                "getCustomerOrders2", "Ab1cdefgh", "abcdA1", "/getCustomerOrdersByRegion2024")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("Bearer ", "Authorization: Bearer ", "Authorization: Token ", "basic")) {
+            within(Duration.ofSeconds(20), "a million small letters after " + start, () -> assertEquals(start.endsWith(" ") ? "auth-header" : null,
+                    SecretShapes.rule(start + "a".repeat(million)), "a million letters are no word"));
+            within(Duration.ofSeconds(20), "a million words after " + start, () -> assertEquals(start.equals("Authorization: Bearer ") ? "auth-header" : null,
+                    SecretShapes.rule(start + "information-".repeat(million / 12) + "page"), "words are prose, but not after the header's name and Bearer"));
+            within(Duration.ofSeconds(20), "a million words with hyphens after " + start, () -> SecretShapes.rule(start + "a-".repeat(million / 2)));
+        }
+        for (String start : List.of("pwd=", "pwd=${", "pwd={{", "password=\"")) {
+            within(Duration.ofSeconds(20), "a million signs after " + start, () -> assertEquals(start.endsWith("{") ? "connection-password" : null,
+                    SecretShapes.rule(start + "*".repeat(million)), "stars alone are a mask; a brace and stars are signs that differ"));
+            within(Duration.ofSeconds(20), "a million blanks after " + start, () -> SecretShapes.rule(start + " ".repeat(million)));
+            within(Duration.ofSeconds(20), "a million letters after " + start, () -> SecretShapes.rule(start + "A".repeat(million)));
+        }
+        assertEquals("auth-header", SecretShapes.rule("basic authentication ".repeat(million / 21) + "Basic " + "dXNlcjpw" + "YXNz"),
+                "the match is still found at the end of the line");
+        assertEquals("connection-password", SecretShapes.rule("pwd=${X} ".repeat(million / 9) + "pwd=x"), "the match is still found at the end of the line");
+        assertEquals("high-entropy", SecretShapes.rule("getCustomerOrders2".repeat(million / 18) + "_" + "Zx9Qw2Er7Ty4Ui1O" + "p6As3Df8Gh5Jk0Lm"),
+                "the match is still found at the end of the line");
+    }
+
     @Test
     void theJwtVerdictIsTheRegexsOnEveryShortTextOfTheAlphabet() {
         String[] alphabet = {EYJ, EYJ, EYJ, "a", "b", "Z", "1", "_", "-", ".", ".", ".", " ", "\u00e9", EYJ + "abcd",
