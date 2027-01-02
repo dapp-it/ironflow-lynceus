@@ -36,7 +36,7 @@ tree, so store, log or send the tree, not the text it was read from.
 <dependency>
     <groupId>de.dappit</groupId>
     <artifactId>iron-common-document-shapes</artifactId>
-    <version>2.1.1</version>
+    <version>2.1.2</version>
 </dependency>
 ```
 

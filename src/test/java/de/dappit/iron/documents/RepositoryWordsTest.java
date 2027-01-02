@@ -54,6 +54,18 @@ class RepositoryWordsTest {
         assertEquals("url-userinfo", SecretShapes.rule("ssh://git@host/repository.git"), "as the README says");
     }
 
+    /** One version in four places: the pom, the dependency the README shows, the newest heading of the changelog, and no "Unreleased" left. */
+    @Test
+    void theVersionOfThePomIsTheOneTheReadmeAndTheChangelogName() throws IOException {
+        String pom = read("pom.xml");
+        String version = pom.substring(pom.indexOf("<revision>") + "<revision>".length(), pom.indexOf("</revision>"));
+        assertEquals("2.1.2", version);
+        assertTrue(read("README.md").contains("<artifactId>iron-common-document-shapes</artifactId>\n    <version>" + version + "</version>"),
+                "the dependency of the README");
+        String changelog = read("CHANGELOG.md");
+        assertEquals("## " + version, changelog.lines().filter(line -> line.startsWith("## ")).findFirst().orElseThrow(), "the newest heading");
+    }
+
     @Test
     void theCodeOwnersFileSaysThatTheirReviewIsAskedForAndNotRequired() throws IOException {
         String owners = read(".github/CODEOWNERS");

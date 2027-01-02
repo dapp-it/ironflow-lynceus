@@ -2,7 +2,7 @@
 
 What each version brings, newest first. A version is released when its signed tag `v<version>` is in this repository.
 
-## Unreleased
+## 2.1.2
 
 - The README and `.github/CODEOWNERS` say what the rulesets of this repository hold today: the four required checks, that no
   approving review is required, that the organisation's administrators can bypass the ruleset, and that CodeQL runs.
@@ -31,6 +31,9 @@ What each version brings, newest first. A version is released when its signed ta
   name of what to set when no range or no folder of local secret values is named. The third-party texts are judged in this repository
   when no other is named.
 - The vectors carry the hits and near misses of these rules. Everybody who replays them in another language takes the file whole.
+
+No public signature changed; `SecretShapes.UNJUDGED` is new. Two things a caller can notice: a document that was clean may have a
+finding now, and a finding may be gone; and a list of findings refuses every change.
 
 ## 2.1.1
 
