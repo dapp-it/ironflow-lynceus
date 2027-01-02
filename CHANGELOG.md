@@ -2,6 +2,11 @@
 
 What each version brings, newest first. A version is released when its signed tag `v<version>` is in this repository.
 
+## Unreleased
+
+- The README and `.github/CODEOWNERS` say what the rulesets of this repository hold today: the four required checks, that no
+  approving review is required, that the organisation's administrators can bypass the ruleset, and that CodeQL runs.
+
 ## 2.1.1
 
 - A list of findings has a limit, and so have its pointers together and the depth of the walk. What was not judged is a finding of the code

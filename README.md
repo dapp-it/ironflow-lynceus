@@ -2,9 +2,6 @@
 
 [![tests](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/ci.yml)
 [![scans](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/scans.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/scans.yml)
-<!-- With codeql.yml in the repository, once code scanning is available to it:
-[![codeql](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/codeql.yml)
--->
 
 Lynceus saw through anything. This library finds a secret in a document by its shape. It reads a JSON document (Jackson's
 `JsonNode`), and each finding names the place and the rule, never the value: not in a message or a `toString`, and it
@@ -114,8 +111,8 @@ On GitHub, the `tests` workflow runs the same through the reusable workflow of i
 it, which first builds the open parent and the guards from that same commit, so no registry is asked for them. A run
 that executed fewer tests than the floor in `.github/workflows/ci.yml` is red, even when Maven
 reports success. Human dignity's scan runs in the same workflow, from omphalos too. Every action a workflow uses is
-pinned to one commit, and the workflow token can only read. CodeQL comes in when code scanning is available to this
-repository.
+pinned to one commit, and the workflow token can only read. CodeQL runs through GitHub's default setup, on every push
+to the default branch and on every pull request; no workflow file of this repository holds it.
 
 No workflow publishes the library yet: the pom names no `distributionManagement` until a release job exists.
 
@@ -133,5 +130,15 @@ reporting, as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 
-Changes reach the default branch only through a pull request with an approving review and green required checks (a code
-owner's review once the maintainers' team is named); nobody force-pushes it or deletes it. Release tags are signed.
+Changes reach the default branch only through a pull request. Its ruleset, as read on 2027-01-02, requires:
+
+- four green checks: `tests / verify`, `dignity / scan`, `scans`, and CodeQL's code scanning without an error and without
+  a security alert of the level high or above;
+- a branch that is up to date with the default branch, and every review thread resolved.
+
+No approving review is required, and no code owner's review: [.github/CODEOWNERS](.github/CODEOWNERS) names the
+maintainers' team, and GitHub asks it for a review. The ruleset forbids force-pushing and deleting the default branch.
+The organisation's administrators can bypass the ruleset.
+
+Release tags (`v*`) have a ruleset of their own: a tag must be signed, and nobody creates, moves or deletes one while
+that ruleset stands as it is. It has no bypass, so a release begins with a change of that ruleset.
