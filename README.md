@@ -2,9 +2,6 @@
 
 [![tests](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/ci.yml)
 [![scans](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/scans.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/scans.yml)
-<!-- With codeql.yml in the repository, once code scanning is available to it:
-[![codeql](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dapp-it/ironflow-lynceus/actions/workflows/codeql.yml)
--->
 
 Lynceus saw through anything. This library finds a secret in a document by its shape. It reads a JSON document (Jackson's
 `JsonNode`), and each finding names the place and the rule, never the value: not in a message or a `toString`, and it
@@ -39,7 +36,7 @@ tree, so store, log or send the tree, not the text it was read from.
 <dependency>
     <groupId>de.dappit</groupId>
     <artifactId>iron-common-document-shapes</artifactId>
-    <version>2.1.1</version>
+    <version>2.1.2</version>
 </dependency>
 ```
 
@@ -60,16 +57,19 @@ have already.
 ## What it is
 
 - **`SecretShapes`**: a member's name or a string shaped like a credential, by seven closed rules in one order: a PEM or
-  OpenPGP private key, a JSON Web Token, a known token prefix, a user and password in a URL, an `Authorization` header, a password in a
-  connection string, and a long run of high entropy: whole, between two slashes, or any 32 characters in a row between them, drawn as base64, hex
-  or upper-case base32. A W3C trace context (`traceparent`) alone is none. Every rule reads a text as it is
+  OpenPGP private key, a JSON Web Token (signed, or unsecured with an empty signature), a known token prefix, the userinfo of a URL (a user, with or without a password),
+  the credentials of an `Authorization` header (of any scheme after the header's name, and after `Bearer` or `Basic` without it), a password
+  after `password=`, `passwd=` or `pwd=` (in a connection string, a property or an option), and a long run of high entropy: whole, between two
+  slashes, or any 32 characters in a row between them, drawn as base64, hex, or letters of one case and digits (base32, base36). A W3C trace context (`traceparent`) alone is none. Words after `Basic` or `Bearer` without the header's name are prose, a value that is one reference (`${name}`, `{{ name }}`),
+  empty quotes or a mask of one sign (`""`, `***`) is no password. Every rule reads a text as it is
   written and without the signs nobody sees (a zero-width space, a soft hyphen, a mark of direction and the others of a closed
   list), and each of the two once more with its full-width letters, digits and signs as ASCII and every other space as a space. What one of the four shows is
   found. There is no override: a false positive is fixed by rewording. A value that cannot be read as text is a finding of its
   own, never "clean", and so is no document at all (`null`).
 - **Limits**: one list holds 10,000 findings at most, and their pointers 1,000,000 characters together. The next finding ends the list
   with one of the code `DOC_UNJUDGED` at the root (`too-many`): the rest was not judged. An array or object below 1,000 levels is a
-  finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched.
+  finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched. `SecretShapes.UNJUDGED` holds that code. A list of findings
+  cannot be changed, and it holds one finding per member: two members of one object whose names are shaped like a secret are two equal findings at that object.
 - **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence), on one line as text, and the one builder of its
   pointer.
 - **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses, the closed lists of the unseen
@@ -87,9 +87,18 @@ The artifact is `de.dappit:iron-common-document-shapes`; its test-jar has the ty
   alphabet that looks like a Latin one is not read as that letter.
 - Not a reader of texts inside texts: a string that is itself a JSON text with escapes is read as it is written. Parse it and judge its
   tree too.
-- Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. Lower-case base32, a key
-  shorter than 32 characters without a known prefix, and a key with a slash in it beside other characters of its run are not found.
-- Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found.
+- Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. A key
+  shorter than 32 characters without a known prefix (so also a longer one that a dot, an equals sign or a blank cuts into shorter pieces), a
+  key with a slash in it beside other characters of its run, and 32 small letters and digits whose digits stand in fewer than three places
+  (a word and a number are written so) are not found. Words after `Basic` or `Bearer` without the header's name, and after another scheme
+  behind the header's name, are prose and not credentials when each is a word of one closed list (`proseWords` in the vectors:
+  authentication, configuration, information and the like), in small letters, in capitals or with one capital first, alone or joined
+  by hyphens. After `Authorization` and `Basic` or `Bearer` every run is credentials.
+  A password that is one sign repeated (`******`), and a password written as a reference (`${…}`, `{{ … }}`) with nothing
+  but a quote or a closing bracket after it, are taken for a mask and a reference.
+- Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found. So is
+  a URL with a user and no password, such as a git remote `ssh://git@host/…`, and a long name or path in mixed case that holds a
+  digit, such as `getCustomerOrdersByRegionAndQuarter2024Handler`.
 - Not a search for personal data: a name, an address or a telephone number is no finding.
 - Not a gate: it finds the places, and the program that calls it decides what follows from them.
 - Not a redactor and not a store: it changes nothing and keeps nothing.
@@ -114,8 +123,21 @@ On GitHub, the `tests` workflow runs the same through the reusable workflow of i
 it, which first builds the open parent and the guards from that same commit, so no registry is asked for them. A run
 that executed fewer tests than the floor in `.github/workflows/ci.yml` is red, even when Maven
 reports success. Human dignity's scan runs in the same workflow, from omphalos too. Every action a workflow uses is
-pinned to one commit, and the workflow token can only read. CodeQL comes in when code scanning is available to this
-repository.
+pinned to one commit, and the workflow token can only read. CodeQL runs through GitHub's default setup, on every push
+to the default branch and on every pull request; no workflow file of this repository holds it.
+
+The `scans` workflow runs the three scanners of `.github/scanners/`, and each tests itself before it scans. The same by hand, in the
+folder of this repository (the local secret values, the private words and the sealed texts lie on a maintainer's machine only; the
+pre-push hook in `.githooks/` scans with them):
+
+```bash
+WQ_SCAN_CI=1 WQ_SCAN_RANGE=HEAD bash .github/scanners/secret-scan.sh
+node --test .github/scanners/third-party-texts.test.mjs
+python3 -I .github/scanners/sealed-scan.py selftest
+```
+
+A scan without a range, or outside CI without the folder of the local secret values, ends with 2 and names what to set. The secret scan
+reads its two lists of excuses at the base of a range, so no commit excuses its own hit.
 
 No workflow publishes the library yet: the pom names no `distributionManagement` until a release job exists.
 
@@ -133,5 +155,15 @@ reporting, as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 
-Changes reach the default branch only through a pull request with an approving review and green required checks (a code
-owner's review once the maintainers' team is named); nobody force-pushes it or deletes it. Release tags are signed.
+Changes reach the default branch only through a pull request. Its ruleset, as read on 2027-01-02, requires:
+
+- four green checks: `tests / verify`, `dignity / scan`, `scans`, and CodeQL's code scanning without an error and without
+  a security alert of the level high or above;
+- a branch that is up to date with the default branch, and every review thread resolved.
+
+No approving review is required, and no code owner's review: [.github/CODEOWNERS](.github/CODEOWNERS) names the
+maintainers' team, and GitHub asks it for a review. The ruleset forbids force-pushing and deleting the default branch.
+The organisation's administrators can bypass the ruleset.
+
+Release tags (`v*`) have a ruleset of their own: a tag must be signed, and nobody creates, moves or deletes one while
+that ruleset stands as it is. It has no bypass, so a release begins with a change of that ruleset.

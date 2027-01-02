@@ -72,6 +72,15 @@ class SecretShapesReplayTest {
         assertEquals(prefixes, SecretShapes.TOKEN_PREFIXES);
     }
 
+    /** The words that are prose after Bearer or Basic: the vectors' list, in its order, in small letters, each of letters alone. */
+    @Test
+    void theWordsOfProseAreTheVectorsList() {
+        List<String> listed = VECTORS.get("proseWords").valueStream().map(JsonNode::asString).toList();
+        assertEquals(listed, SecretShapes.PROSE_WORDS);
+        assertEquals(listed.stream().sorted().distinct().toList(), listed, "sorted, no word twice");
+        listed.forEach(word -> assertTrue(word.matches("[a-z]+"), word));
+    }
+
     /** The list, and what it does: every sign of it is dropped, and no code point beside one. */
     @Test
     void theUnseenSignsAreTheVectorsListAndEachIsDropped() {

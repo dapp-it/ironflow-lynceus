@@ -33,6 +33,17 @@ class JsonPointersTest {
             assertEquals("DocumentIssue[code=CODE, path=/a" + shown + "b, message=a sentence" + shown + "]", issue.toString());
             assertEquals("/a" + (char) c + "b", issue.path());
         }
+        // beyond the first 65536 characters: a tag, a shorthand format control, a musical one; each is one sign and stands as its number
+        for (int c : new int[] {0xE0041, 0xE0001, 0x1BCA0, 0x1D173}) {
+            DocumentIssue issue = new DocumentIssue("CODE", JsonPointers.of(List.of("a" + Character.toString(c) + "b")), "m");
+            assertEquals("DocumentIssue[code=CODE, path=/a" + String.format("\\u{%x}", c) + "b, message=m]", issue.toString());
+            assertEquals("/a" + Character.toString(c) + "b", issue.path());
+        }
+        // half of such a sign alone is no character
+        assertEquals("DocumentIssue[code=CODE, path=/a\\ud800b\\udc41, message=m]",
+                new DocumentIssue("CODE", JsonPointers.of(List.of("a\uD800b\uDC41")), "m").toString());
+        assertEquals("DocumentIssue[code=CODE, path=/a\uD83D\uDE00b, message=m]",
+                new DocumentIssue("CODE", JsonPointers.of(List.of("a\uD83D\uDE00b")), "m").toString(), "a sign one sees stays as it is");
         assertEquals("DocumentIssue[code=CODE, path=/a b~0~1\u00e4\u00a0\\n, message=null]",
                 new DocumentIssue("CODE", JsonPointers.of(List.of("a b~/\u00e4\u00a0\\n")), null).toString(), "every other character as it is");
     }

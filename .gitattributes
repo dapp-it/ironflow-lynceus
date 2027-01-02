@@ -1,0 +1,2 @@
+# Every text is checked out with a line feed, whatever the machine's settings say: the tests and the scans read the files as git holds them.
+* text=auto eol=lf

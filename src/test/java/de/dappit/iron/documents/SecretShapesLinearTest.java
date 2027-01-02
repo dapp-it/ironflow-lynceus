@@ -35,9 +35,9 @@ class SecretShapesLinearTest {
     /** The {@code url-userinfo} rule as it was written: the oracle of its differential test. */
     private static final Pattern USERINFO_REGEX = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^/ \\t\\r\\n?#@]+@");
 
-    /** The {@code jwt} rule as it was written: the oracle of its differential test. */
+    /** The {@code jwt} rule as a regex, the oracle of its differential test: the signature has four characters or more, or none (an unsecured token). */
     private static final Pattern JWT_REGEX = Pattern
-            .compile("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}");
+            .compile("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.(?:[A-Za-z0-9_-]{4,}|(?![A-Za-z0-9_-]))");
 
     private static void within(Duration limit, String about, Runnable scan) {
         assertTimeoutPreemptively(limit, scan::run, about);
@@ -199,6 +199,92 @@ class SecretShapesLinearTest {
             empty = nodes.arrayNode().add(empty);
         }
         assertEquals(List.of(), SecretShapes.issues(empty), "nothing lies below an empty object");
+    }
+
+    /** The texts that make the header's name, the three words of a password and a signature that is too short read the most. */
+    @Test
+    void theHeadersNameAPasswordsWordsAndAShortSignatureAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("Authorization:", "Authorization: ", "authorization: x ", "Authorization: Token ", "authorization=\"", "Authorization",
+                "passwd", "passwd ", "PASSWD =", "xpassword\t", EYJ + "abcd.abcd.ab ", EYJ + "abcd.abcd", "9X", "a0b", "A0-", "a1b2c3d4_")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("Authorization: ", "Authorization: Token", "Authorization:", "passwd", "passwd=")) {
+            within(Duration.ofSeconds(20), "a million letters after " + start, () -> SecretShapes.rule(start + "A".repeat(million) + "."));
+            within(Duration.ofSeconds(20), "a million blanks after " + start, () -> SecretShapes.rule(start + " ".repeat(million)));
+            within(Duration.ofSeconds(20), "a million tabs after " + start, () -> SecretShapes.rule(start + "\t".repeat(million)));
+        }
+        assertEquals("jwt", SecretShapes.rule((EYJ + "abcd.abcd.ab ").repeat(million / 16) + EYJ + "abcd.abcd."), "the match is still found at the end of the line");
+        assertEquals("auth-header", SecretShapes.rule("Authorization: ".repeat(million / 15) + "Authorization: Token " + "a1".repeat(6)),
+                "the match is still found at the end of the line");
+        assertEquals("high-entropy", SecretShapes.rule("a0".repeat(million / 2) + "_" + "9xk2m0q8zp1l7v5t" + "3r6n4b8y0w2c9d1f"),
+                "the match is still found at the end of the line");
+    }
+
+    /** Every family of token prefixes, a trace context and the start of a key's header: a text of near misses is read once. */
+    @Test
+    void everyTokenFamilyATraceContextAndAHeadersStartAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("AK" + "IA", "AS" + "IA0", "xox" + "b-", "xox" + "a.", "gl" + "pat-", "gl" + "pat-a", "np" + "m_", "np" + "m_a1",
+                "sk" + "_live_", "rk" + "_live_a", "00-", "0a-", "00-0123456789abcdef", "-----BEGIN PRIVATE KE", "-----BEGIN PRIVATE KE-----",
+                "Bearer x.", "Bearer x....... ", "pwd={{ name ", "pwd=\" ", "pwd=\";", "pwd=${X},", "pwd=${X}\"", "pwd=\"${X} ", "pwd=\"\n", "pwd=\"* ",
+                "pwd=`${X}` ", "Basic settings-page ", "Bearer authenticationx ", "pwd=\"\"\" ", "pwd=*\" ", "pwd=\"\\\" ", "pwd=\"'\n")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("AK" + "IA", "xox" + "b-", "gl" + "pat-", "np" + "m_", "sk" + "_live_", "00-", "Bearer x", "pwd={{ name", "pwd=\"", "pwd=${X}", "pwd=\"${X}", "pwd=\"*")) {
+            for (String sign : List.of("a", "0", "-", ".", " ", "}", "\"", ",", "\n", "* ", "\" ", "\"\"\"\n", "\\\"", "'\" ")) {
+                within(Duration.ofSeconds(20), "a million of " + sign + " after " + start, () -> SecretShapes.rule(start + sign.repeat(million)));
+            }
+        }
+        assertEquals("connection-password", SecretShapes.rule("pwd=${X}, ".repeat(million / 10) + "pwd=${X},x"), "the match is still found at the end of the line");
+        assertEquals("auth-header", SecretShapes.rule("Bearer straightforward ".repeat(million / 23) + "Bearer " + "q".repeat(21)),
+                "the match is still found at the end of the line");
+    }
+
+    /** A finding as text and a pointer are made in one pass over a name, whatever the name holds. */
+    @Test
+    void aFindingAsTextAndAPointerAreMadeInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("a", "\u0000", "\u200B", "\u2028", "\uDB40\uDC41", "\uD83D", "\uDC41", "\\u", "~", "/", "~1")) {
+            String name = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a finding as text, a name of the unit U+" + Integer.toHexString(unit.codePointAt(0)),
+                    () -> new DocumentIssue("CODE", name, name).toString());
+            within(Duration.ofSeconds(20), "a pointer, a token of the unit U+" + Integer.toHexString(unit.codePointAt(0)),
+                    () -> JsonPointers.of(List.of(JsonPointers.escape(name), name)));
+        }
+        within(Duration.ofSeconds(20), "a pointer of a million tokens", () -> JsonPointers.of(java.util.Collections.nCopies(million, "a/~")));
+    }
+
+    /** Prose after a scheme's name, references and empty values after a password's word, and names in mixed case: each is read once. */
+    @Test
+    void proseReferencesAndNamesAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("basic authentication ", "Bearer information", "bearer bearer ", "Authorization: Bearer documentation ", "basic a-",
+                "Basic  ", "basic authentication.", "pwd=${X} ", "password=\"\" ", "pwd==", "pwd=${", "pwd={{", "password={{ x }} ", "pwd=?;",
+                "getCustomerOrders2", "Ab1cdefgh", "abcdA1", "/getCustomerOrdersByRegion2024")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("Bearer ", "Authorization: Bearer ", "Authorization: Token ", "basic")) {
+            within(Duration.ofSeconds(20), "a million small letters after " + start, () -> assertEquals(start.endsWith(" ") ? "auth-header" : null,
+                    SecretShapes.rule(start + "a".repeat(million)), "a million letters are no word"));
+            within(Duration.ofSeconds(20), "a million words after " + start, () -> assertEquals(start.equals("Authorization: Bearer ") ? "auth-header" : null,
+                    SecretShapes.rule(start + "information-".repeat(million / 12) + "page"), "words are prose, but not after the header's name and Bearer"));
+            within(Duration.ofSeconds(20), "a million words with hyphens after " + start, () -> SecretShapes.rule(start + "a-".repeat(million / 2)));
+        }
+        for (String start : List.of("pwd=", "pwd=${", "pwd={{", "password=\"")) {
+            within(Duration.ofSeconds(20), "a million signs after " + start, () -> assertEquals(start.endsWith("{") ? "connection-password" : null,
+                    SecretShapes.rule(start + "*".repeat(million)), "stars alone are a mask; a brace and stars are signs that differ"));
+            within(Duration.ofSeconds(20), "a million blanks after " + start, () -> SecretShapes.rule(start + " ".repeat(million)));
+            within(Duration.ofSeconds(20), "a million letters after " + start, () -> SecretShapes.rule(start + "A".repeat(million)));
+        }
+        assertEquals("auth-header", SecretShapes.rule("basic authentication ".repeat(million / 21) + "Basic " + "dXNlcjpw" + "YXNz"),
+                "the match is still found at the end of the line");
+        assertEquals("connection-password", SecretShapes.rule("pwd=${X} ".repeat(million / 9) + "pwd=x"), "the match is still found at the end of the line");
+        assertEquals("high-entropy", SecretShapes.rule("getCustomerOrders2".repeat(million / 18) + "_" + "Zx9Qw2Er7Ty4Ui1O" + "p6As3Df8Gh5Jk0Lm"),
+                "the match is still found at the end of the line");
     }
 
     @Test

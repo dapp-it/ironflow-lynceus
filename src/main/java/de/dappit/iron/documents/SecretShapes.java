@@ -4,9 +4,13 @@
 package de.dappit.iron.documents;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,7 +30,8 @@ import tools.jackson.databind.JsonNode;
  * reads a text as it is written, without the signs nobody sees, and with its full-width forms as ASCII ({@code readings()}), so a zero-width
  * space inside a token hides it from none of them. No
  * {@code \s} and no case-insensitive flag anywhere: regular-expression engines disagree on both beyond ASCII, so every class is
- * spelled out. The {@code jwt} and {@code url-userinfo} rules are linear scans ({@code jwt()}, {@code urlUserinfo()}), not regexes:
+ * spelled out. A run of words of a closed list after a scheme's name is prose, and a value that is one reference, empty quotes or a mask of one sign is no password
+ * ({@code wordsOfProse}, {@code REFERENCE}). The {@code jwt} and {@code url-userinfo} rules are linear scans ({@code jwt()}, {@code urlUserinfo()}), not regexes:
  * both regexes backtrack from every start of a long run (33 K characters of {@code eyJ} took 1.1 s, four times as long per
  * doubling), and a scan nothing interrupts pins the thread of whoever scans a hostile document text. Their verdicts are the
  * regexes', pinned by the vectors and by SecretShapesLinearTest.
@@ -34,6 +39,11 @@ import tools.jackson.databind.JsonNode;
 public final class SecretShapes {
 
     public static final String CODE = "DOC_SECRET_SHAPE";
+    /**
+     * The code of what no rule judged: a node that is no JSON value ({@link #UNREADABLE}), no document at all, what lies deeper than the walk
+     * reads (too-deep), and the rest of a document whose list of findings is full (too-many). Never clean.
+     */
+    public static final String UNJUDGED = "DOC_UNJUDGED";
     public static final String HIGH_ENTROPY = "high-entropy";
     /** The rule of a node no rule reads as text; its finding has the code of a value the document rules cannot read. */
     public static final String UNREADABLE = "unreadable";
@@ -42,7 +52,10 @@ public final class SecretShapes {
     static final double BASE64_FLOOR = 4.0;
     /** The floors of {@link #MIN_RUN} characters in a row ({@code highEntropyWindow}): one drawn key in a hundred lies below, and names in mixed case do. */
     static final double WINDOW_FLOOR = 4.2;
-    static final double BASE32_FLOOR = 3.8;
+    /** The floor of {@link #MIN_RUN} characters in a row that are letters of one case and digits: base32 and base36, in capitals or in small letters. */
+    static final double ONE_CASE_FLOOR = 3.8;
+    /** The fewest places in which {@link #MIN_RUN} small letters and digits in a row hold their digits: a word with a number has one or two. */
+    static final int DIGIT_PLACES = 3;
     private static final int CROWD_UNIT = 1 << 20;
     /** n * log2(n) for n up to {@link #MIN_RUN}, in whole {@link #CROWD_UNIT}ths. */
     private static final long[] CROWDS = IntStream.rangeClosed(0, MIN_RUN)
@@ -97,11 +110,8 @@ public final class SecretShapes {
             new Rule("jwt", SecretShapes::jwt),
             Rule.of("token-prefix", Pattern.compile(String.join("|", TOKEN_PREFIXES))),
             new Rule("url-userinfo", SecretShapes::urlUserinfo),
-            Rule.of("auth-header", Pattern.compile(
-                    "([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]) +[A-Za-z0-9._~+/-]{8,}")),
-            Rule.of("connection-password", Pattern.compile(
-                    "(^|[,;&? \\t\\r\\n])([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])"
-                    + "[ \\t]*=[ \\t]*[^;& \\t\\r\\n]")));
+            new Rule("auth-header", SecretShapes::authHeader),
+            new Rule("connection-password", SecretShapes::connectionPassword));
 
     /** Every rule id, in the order they are tried. */
     public static final List<String> RULE_IDS;
@@ -112,6 +122,32 @@ public final class SecretShapes {
         RULE_IDS = List.copyOf(ids);
     }
 
+    /** A scheme's name, after the header's name (group 1) or Bearer and Basic alone, blanks, and the run of its credentials (group 2). */
+    private static final Pattern AUTH_HEADER = Pattern.compile(
+            "(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][\"']?[ \\t]*[:=][ \\t]*[\"']?([A-Za-z][A-Za-z0-9_-]*)"
+            + "|[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[ \\t]+([A-Za-z0-9._~+/-]{8,})");
+    /** The word of a password, its equals sign and the blanks around it: the value begins where the match ends. */
+    private static final Pattern PASSWORD_IS = Pattern.compile(
+            "(?:[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[ \\t]*=[ \\t]*");
+    /**
+     * One reference at the start of a value: {@code ${name}} or {@code {{ name }}}. A name is letters, digits, dots, low
+     * lines and hyphens: a default ({@code ${NAME:-default}}) is no name.
+     */
+    private static final Pattern REFERENCE = Pattern.compile("\\$\\{[A-Za-z0-9_.-]+\\}|\\{\\{[ \\t]*[A-Za-z0-9_.-]+[ \\t]*\\}\\}");
+    /**
+     * The words that are prose after a scheme's name: the list {@code proseWords} of secret-shape-vectors.json, in its order, in small
+     * letters. A word that the list does not hold is credentials, so letters that were drawn are never taken for a word.
+     */
+    static final List<String> PROSE_WORDS = List.of(
+            "access", "account", "accounts", "and", "auth", "authentication", "authorisation", "authorization", "bonds", "certificate",
+            "certificates", "challenge", "concepts", "configuration", "configured", "credentials", "documentation", "example", "examples",
+            "features", "for", "format", "functionality", "header", "headers", "http", "information", "instructions", "instrument", "instruments",
+            "knowledge", "of", "operations", "overview", "page", "pre", "principles", "realm", "required", "requirements", "scheme", "schemes",
+            "securities", "security", "services", "settings", "setup", "shares", "structure", "support", "token", "tokens", "understanding", "usage",
+            "validation");
+    private static final Set<String> PROSE = Set.copyOf(PROSE_WORDS);
+    /** The longest word of {@link #PROSE_WORDS}: a longer run of letters is none of them. */
+    private static final int PROSE_LETTERS = PROSE_WORDS.stream().mapToInt(String::length).max().orElse(0);
     private static final Pattern UNSEEN = Pattern.compile(codePoints(UNSEEN_SIGNS) + "+");
     private static final Pattern SPACE = Pattern.compile(codePoints(SPACES));
     private static final Pattern RUN = Pattern.compile("[A-Za-z0-9+/_-]{" + MIN_RUN + ",}");
@@ -127,8 +163,9 @@ public final class SecretShapes {
         return listed.stream().map(one -> "\\x{" + one.replace("-", "}-\\x{") + "}").collect(Collectors.joining("", "[", "]"));
     }
 
-    /** The first rule {@code text} is shaped like, or null. */
+    /** The first rule {@code text} is shaped like, or null. The text itself is never null: a {@link NullPointerException} says so. */
     public static String rule(String text) {
+        Objects.requireNonNull(text, "text: SecretShapes.rule reads a text, and null is none; SecretShapes.issues takes a document that may be null");
         List<String> readings = readings(text);
         for (Rule rule : RULES) {
             if (readings.stream().anyMatch(rule.matches())) {
@@ -163,14 +200,14 @@ public final class SecretShapes {
     }
 
     /**
-     * Every member name and string value shaped like a secret, in document order; one finding per member. The walk is
-     * {@link DocumentWalk}'s.
+     * Every member name and string value shaped like a secret, in document order; one finding per member, so two members of one object whose
+     * names are shaped like a secret are two equal findings at that object. The list cannot be changed. The walk is {@link DocumentWalk}'s.
      */
     public static List<DocumentIssue> issues(JsonNode document) {
         if (document == null) {
-            return List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", unreadableMessage()));
+            return Collections.unmodifiableList(Arrays.asList(new DocumentIssue(UNJUDGED, "", unreadableMessage())));
         }
-        return DocumentWalk.issues(document, SecretShapes::judge);
+        return Collections.unmodifiableList(DocumentWalk.issues(document, SecretShapes::judge));
     }
 
     /** The sentence of a finding: the rule, never the value. */
@@ -208,12 +245,13 @@ public final class SecretShapes {
     }
 
     /**
-     * The {@code jwt} rule, {@code eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}} found anywhere, in time linear
+     * The {@code jwt} rule, {@code eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.} and then a signature of four characters or more, or none at
+     * all (an unsecured token, RFC 7519 section 6: its third run is empty), found anywhere, in time linear
      * in the text: the regex is quadratic on a long run of {@code eyJ} (every start reads the whole run, finds no
      * {@code .} and gives the run back one character at a time), and a scan nothing interrupts must not be. A
      * {@code .} is no run character, so the first run of a match can only be the whole run after {@code eyJ}, which
-     * must be four or more characters and be followed by a {@code .}; the second likewise; the third needs four run
-     * characters and no more. Every other {@code eyJ} inside the same first run has the same end and a shorter run, so
+     * must be four or more characters and be followed by a {@code .}; the second likewise; the third is read to its end
+     * and has four characters or more, or none. Every other {@code eyJ} inside the same first run has the same end and a shorter run, so
      * a start that fails is followed by the search from that end: no character is read as a first run twice, and the
      * second run of one start is read again at most once, as the first run of a later one.
      */
@@ -227,9 +265,11 @@ public final class SecretShapes {
             }
             int second = from + 1;
             int secondEnd = runEnd(text, second);
-            if (secondEnd - second >= 4 && secondEnd < text.length() && text.charAt(secondEnd) == '.'
-                    && runEnd(text, secondEnd + 1) - (secondEnd + 1) >= 4) {
-                return true;
+            if (secondEnd - second >= 4 && secondEnd < text.length() && text.charAt(secondEnd) == '.') {
+                int third = runEnd(text, secondEnd + 1) - (secondEnd + 1);
+                if (third >= 4 || third == 0) {
+                    return true;
+                }
             }
         }
         return false;
@@ -277,6 +317,139 @@ public final class SecretShapes {
         return false;
     }
 
+    /**
+     * The {@code auth-header} rule: the credentials of an {@code Authorization} header. After the header's name and a colon or an equals sign
+     * any scheme is read; without the name, Bearer and Basic are. The credentials are a run of eight characters or more after blanks or tabs.
+     * After the header's name and Bearer or Basic the run is credentials, whatever it holds. After another scheme, and after Bearer or Basic
+     * without the header's name, a run of words of {@link #PROSE_WORDS} is prose, not credentials ({@code wordsOfProse}); the search goes on one
+     * character after the start of such a match, so credentials behind prose are found. A run is read by two starts at most (the header's
+     * name, and the scheme in it), so the time is linear in the text.
+     */
+    private static boolean authHeader(String text) {
+        Matcher header = AUTH_HEADER.matcher(text);
+        for (int from = 0; from <= text.length() && header.find(from); from = header.start() + 1) {
+            String scheme = header.group(1);
+            if (scheme != null && (scheme.equalsIgnoreCase("Bearer") || scheme.equalsIgnoreCase("Basic"))
+                    || !wordsOfProse(text, header.start(2), header.end(2))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the run from {@code start} to {@code end} is words of prose: without the full stops at its end, it is words joined by hyphens,
+     * each a word of {@link #PROSE_WORDS} written in small letters, in capitals, or with one capital first.
+     */
+    private static boolean wordsOfProse(String text, int start, int end) {
+        while (end > start && text.charAt(end - 1) == '.') {
+            end--;
+        }
+        int word = start;
+        int capitals = 0;
+        for (int i = start; i <= end; i++) {
+            char c = i < end ? text.charAt(i) : '-';
+            if (c == '-') {
+                int letters = i - word;
+                if (letters == 0 || capitals != 0 && capitals != letters && !(capitals == 1 && text.charAt(word) <= 'Z')
+                        || !PROSE.contains(small(text.substring(word, i)))) {
+                    return false;
+                }
+                word = i + 1;
+                capitals = 0;
+            } else if (!isAsciiLetter(c) || i - word >= PROSE_LETTERS) {
+                return false;
+            } else {
+                capitals += c <= 'Z' ? 1 : 0;
+            }
+        }
+        return true;
+    }
+
+    /** Letters of ASCII in small letters. */
+    private static String small(String letters) {
+        char[] small = letters.toCharArray();
+        for (int i = 0; i < small.length; i++) {
+            small[i] = small[i] <= 'Z' ? (char) (small[i] + ('a' - 'A')) : small[i];
+        }
+        return new String(small);
+    }
+
+    /**
+     * The {@code connection-password} rule: the word password, passwd or pwd in any case, an equals sign with blanks or tabs around it, and a
+     * value. A value goes to a semicolon, an ampersand, a blank, a tab or a line break. A quote in it opens a stretch that goes to the same
+     * quote, over blanks, tabs, line breaks, semicolons and ampersands, and the value goes on from there; a quote behind a backslash closes
+     * nothing, and a quote directly after a reference closes the text around it. Two values are none:
+     * <ul>
+     * <li>one reference ({@link #REFERENCE}), in quotes or not, and after it nothing but what closes the text around it: a quote, a closing
+     * bracket or brace. A letter, a digit or another sign after the reference, a comma too, makes it a value;</li>
+     * <li>quotes and one sign, as often as it stands: empty quotes, a second equals sign, a question mark, a mask of stars. Signs that differ
+     * are a value.</li>
+     * </ul>
+     * A value is read to its first character that makes it one, and no word of the rule stands among signs, blanks and line breaks, so the
+     * time is linear in the text.
+     */
+    private static boolean connectionPassword(String text) {
+        Matcher word = PASSWORD_IS.matcher(text);
+        Matcher reference = REFERENCE.matcher(text);
+        while (word.find()) {
+            int at = word.end();
+            char quote = at < text.length() && isQuote(text.charAt(at)) ? text.charAt(at) : 0;
+            boolean open = quote != 0;
+            int from = open ? at + 1 : at;
+            boolean referred = reference.region(from, text.length()).lookingAt();
+            char mask = 0;
+            for (int i = referred ? reference.end() : from; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (!open && endsValue(c)) {
+                    break;
+                }
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                    continue;
+                }
+                if (!isAsciiSign(c)) {
+                    return true;
+                }
+                if (open && c == quote) {
+                    open = false;
+                    continue;
+                }
+                if (open && c == '\\' && i + 1 < text.length() && text.charAt(i + 1) == quote) {
+                    i++;
+                }
+                if (referred) {
+                    if ("\"'`)]}".indexOf(c) < 0) {
+                        return true;
+                    }
+                } else if (isQuote(c)) {
+                    if (!open) {
+                        open = true;
+                        quote = c;
+                    }
+                } else {
+                    if (mask != 0 && c != mask) {
+                        return true;
+                    }
+                    mask = c;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isQuote(char c) {
+        return c == '"' || c == '\'' || c == '`';
+    }
+
+    private static boolean endsValue(char c) {
+        return c == ';' || c == '&' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    /** A character of ASCII one sees that is no letter and no digit. */
+    private static boolean isAsciiSign(char c) {
+        return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~';
+    }
+
     private static boolean isAsciiLetter(char c) {
         return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
     }
@@ -310,8 +483,10 @@ public final class SecretShapes {
      * Whether {@link #MIN_RUN} characters in a row of {@code run}, which holds no slash, are drawn like a key, wherever they stand in it: what comes before or after a
      * key in one run takes the whole run below the floor, never the key's own characters. One pass: a character that enters or leaves changes
      * the counts, and {@code crowd}, the sum of n * log2(n) over how often each character occurs, in whole numbers ({@link #CROWDS}), so every
-     * runtime gets the same entropy. All of them hex: the floor of hex; all of them upper-case base32 (A to Z, 2 to 7): its own floor; else
-     * small and capital letters and a digit, above {@link #WINDOW_FLOOR}.
+     * runtime gets the same entropy. All of them hex: the floor of hex. All of them capitals and digits (upper-case base32 and base36), or all of
+     * them small letters and digits: {@link #ONE_CASE_FLOOR}; words and a number are written in small letters, so there the digits stand in
+     * {@link #DIGIT_PLACES} places or more (a place is digits in a row, as they stand in the run). Else small and capital letters and a digit,
+     * above {@link #WINDOW_FLOOR}.
      */
     private static boolean highEntropyWindow(String run) {
         int[] counts = new int[128];
@@ -319,11 +494,12 @@ public final class SecretShapes {
         int capitals = 0;
         int small = 0;
         int hex = 0;
-        int base32 = 0;
+        int places = 0;
         long crowd = 0;
         for (int i = 0; i < run.length(); i++) {
             for (int step = i < MIN_RUN ? 1 : -1; step <= 1; step += 2) {
-                char c = run.charAt(step > 0 ? i : i - MIN_RUN);
+                int at = step > 0 ? i : i - MIN_RUN;
+                char c = run.charAt(at);
                 crowd -= CROWDS[counts[c]];
                 counts[c] += step;
                 crowd += CROWDS[counts[c]];
@@ -331,19 +507,26 @@ public final class SecretShapes {
                 capitals += c >= 'A' && c <= 'Z' ? step : 0;
                 small += c >= 'a' && c <= 'z' ? step : 0;
                 hex += c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f' ? step : 0;
-                base32 += c >= 'A' && c <= 'Z' || c >= '2' && c <= '7' ? step : 0;
+                places += isDigit(c) && (at == 0 || !isDigit(run.charAt(at - 1))) ? step : 0;
             }
             if (i < MIN_RUN - 1 || digits == 0) {
                 continue;
             }
             double entropy = 5 - crowd / (double) (MIN_RUN * CROWD_UNIT);
+            int first = i - MIN_RUN + 1;
+            boolean cut = first > 0 && isDigit(run.charAt(first)) && isDigit(run.charAt(first - 1));
             if (hex == MIN_RUN ? digits < MIN_RUN && entropy >= HEX_FLOOR
-                    : base32 == MIN_RUN ? entropy >= BASE32_FLOOR
+                    : capitals + digits == MIN_RUN ? entropy >= ONE_CASE_FLOOR
+                    : small + digits == MIN_RUN ? places + (cut ? 1 : 0) >= DIGIT_PLACES && entropy >= ONE_CASE_FLOOR
                     : capitals > 0 && small > 0 && entropy >= WINDOW_FLOOR) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     private static boolean highEntropy(String run) {

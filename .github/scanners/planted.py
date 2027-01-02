@@ -12,6 +12,7 @@ import base64
 import gzip
 import hashlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -95,6 +96,20 @@ PLANTED = {
     f"{WORD}.png": (b"\x89PNG\0", "a private word in the file name ***.png"),
 }
 ALSO = ["aws access key id: the commit message:3", "a private word in the commit message"]
+# The two lists of excuses, at the places secret-scan.sh reads them. A list excuses what it named at the BASE of a range. A commit of the
+# range that writes a list, or adds to one, excuses nothing of that range: not its own default (default.yml) and not its own key (dev.jwk).
+DEFAULTS_LIST = "scripts/security/development-defaults.json"
+DEV_KEY_LIST = "iron-enterprise/iron-auth/src/main/resources/de/dappit/iron/production/published-dev-keys.json"
+EXCUSED = made("excused", 9) + "7a"      # a development default the base of the range names: the one excuse that holds
+OWN = made("default", 9) + "7a"          # the default of default.yml, which the range itself names
+JWK = {"kty": "OKP", "crv": "Ed25519", "x": base64.urlsafe_b64encode(hashlib.sha256(b"planted public").digest()).rstrip(b"=").decode()}
+THUMBPRINT = base64.urlsafe_b64encode(hashlib.sha256(json.dumps(JWK, separators=(",", ":"), sort_keys=True).encode()).digest()).rstrip(b"=").decode()
+PLANTED["excused.yml"] = (("DB_PASSWORD: ${DB_PASSWORD" + f":-{EXCUSED}}}\n").encode(), "development default (named in the list with its file; not a hit): excused.yml")
+PLANTED["dev.jwk"] = ((json.dumps({**JWK, "d": D}) + "\n").encode(), "private JWK: dev.jwk:1")
+
+
+def defaults_list(*named):
+    return json.dumps({"defaults": [{"file": file, "sha256": hashlib.sha256(value.encode()).hexdigest()} for file, value in named]}).encode()
 
 
 def main(script):
@@ -107,6 +122,7 @@ def main(script):
                             "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args], check=True, capture_output=True)
 
         def put(name, data):
+            os.makedirs(os.path.dirname(os.path.join(repo, name)), exist_ok=True)
             with open(os.path.join(repo, name), "wb") as f:
                 f.write(data)
 
@@ -125,26 +141,33 @@ def main(script):
         put("b.bin", b"\0\x01 nothing here\n")
         put("c.zip", zipped("nothing here"))
         put(".env.example", b"PASSWORD=\nAPI_TOKEN=\n")
+        put(DEFAULTS_LIST, defaults_list(("excused.yml", EXCUSED)))
         git("add", "-A")
         git("commit", "-q", "-m", "clean")
         git("tag", "clean")
         for name, (data, _) in PLANTED.items():
             put(name, data)
+        put(DEFAULTS_LIST, defaults_list(("excused.yml", EXCUSED), ("default.yml", OWN)))      # the range excuses itself: both lists stay to its end
+        put(DEV_KEY_LIST, json.dumps({"keys": [{"seedFile": "dev.jwk", "thumbprint": THUMBPRINT}]}).encode())
         git("add", "-A")
         git("commit", "-q", "-m", f"planted\n\n{KEY} {WORD}")
         git("rm", "-q", *PLANTED)      # gone again: only who reads every commit sees them
         git("commit", "-q", "-m", "gone")
         git("replace", "HEAD~1", "clean")      # git shows another commit here than a push sends: every plant is behind it
 
-        def scan(rng):
+        def scan(rng, without=()):
             env = {k: v for k, v in os.environ.items() if not k.startswith("WQ_")}
             env.update(WQ_SCAN_REPO=repo, WQ_SCAN_RANGE=rng, WQ_SCAN_SECRETS=secrets, WQ_PRIVATE_WORDS=words)
+            for name in without:
+                del env[name]
             return subprocess.run(["bash", os.path.abspath(script), "--planted"], capture_output=True, text=True, errors="replace", env=env, cwd=t)
 
         dirty, clean = scan("clean..HEAD"), scan("start..clean")
         with open(os.path.join(secrets, "shut.7z"), "wb") as f:      # nobody reads this one here
             f.write(b"7z\xbc\xaf\x27\x1c\0\x04")
         shut = scan("start..clean")
+        os.remove(os.path.join(secrets, "shut.7z"))
+        unnamed = {name: scan("start..clean", without=[name]) for name in ("WQ_SCAN_RANGE", "WQ_SCAN_SECRETS")}
     missed = [says for says in (*(says for _, says in PLANTED.values()), *ALSO) if says not in dirty.stdout]
     wrong = [f"it does not see a planted mistake: {one.replace(WORD, '***')}" for one in missed]
     if dirty.returncode != 1:
@@ -153,6 +176,9 @@ def main(script):
         wrong.append(f"it ended with {clean.returncode} over a range without any")
     if shut.returncode != 2 or "   shut.7z: " not in shut.stdout:
         wrong.append(f"it ended with {shut.returncode} over a file of the local secret values it cannot read, not with 2 and its name")
+    for name, run in unnamed.items():      # no place of another repository stands in for an input nobody named
+        if run.returncode != 2 or name not in run.stderr:
+            wrong.append(f"it ended with {run.returncode} without {name}, not with 2 and the name of what to set")
     for one in wrong:
         print(f"   {one}")
     for out in {(dirty.stderr if missed or dirty.returncode != 1 else "").strip()[-600:], (clean.stderr if clean.returncode else "").strip()[-600:]} - {""}:

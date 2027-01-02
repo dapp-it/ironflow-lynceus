@@ -9,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.StreamReadFeature;
@@ -40,9 +38,8 @@ class ReadmeExampleTest {
 
     @Test
     void theReadmeShowsTheLinesBetweenTheTwoMarksWordForWord() throws IOException {
-        String source = Files.readString(Path.of("src/test/java/de/dappit/iron/documents/ReadmeExampleTest.java"));
+        String source = RepositoryFiles.read("src/test/java/de/dappit/iron/documents/ReadmeExampleTest.java");
         String example = source.split("// the README's example\n")[1].stripIndent().stripTrailing();
-        Path readme = Path.of(System.getProperty("iron.open.repository.root"), "README.md");
-        assertTrue(Files.readString(readme).contains("```java\n" + example + "\n```\n"), readme + " shows this example");
+        assertTrue(RepositoryFiles.read("README.md").contains("```java\n" + example + "\n```\n"), "README.md shows this example");
     }
 }
