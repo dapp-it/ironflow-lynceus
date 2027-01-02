@@ -59,7 +59,7 @@ class RepositoryWordsTest {
     void theVersionOfThePomIsTheOneTheReadmeAndTheChangelogName() throws IOException {
         String pom = read("pom.xml");
         String version = pom.substring(pom.indexOf("<revision>") + "<revision>".length(), pom.indexOf("</revision>"));
-        assertEquals("2.1.2", version);
+        assertEquals("3.0.0", version);
         assertTrue(read("README.md").contains("<artifactId>iron-common-document-shapes</artifactId>\n    <version>" + version + "</version>"),
                 "the dependency of the README");
         String changelog = read("CHANGELOG.md");
@@ -71,5 +71,38 @@ class RepositoryWordsTest {
         String owners = read(".github/CODEOWNERS");
         assertFalse(owners.contains("requires a code owner's review"), "the ruleset requires no code owner's review");
         assertTrue(owners.contains("does not require"), "asked for, not required");
+    }
+
+    /** The test-jar is for the programs that replay the vectors: it holds the vectors, their reader and the replay, and no other test. */
+    @Test
+    void theTestJarHoldsTheVectorsTheirReaderAndTheReplayAlone() throws IOException {
+        String pom = read("pom.xml");
+        String jar = pom.substring(pom.indexOf("<id>vectors-test-jar</id>"), pom.indexOf("</execution>", pom.indexOf("<id>vectors-test-jar</id>")));
+        List<String> includes = new java.util.ArrayList<>();
+        java.util.regex.Matcher include = java.util.regex.Pattern.compile("<include>([^<]+)</include>").matcher(jar);
+        while (include.find()) {
+            includes.add(include.group(1));
+        }
+        assertEquals(List.of("vectors/**", "de/dappit/iron/documents/VectorFiles.class", "de/dappit/iron/documents/SecretShapesReplayTest.class"), includes);
+    }
+
+    /** Somebody moves the pins: GitHub's updater proposes the actions' commits every week, and the file says which pin a person moves. */
+    @Test
+    void theActionsPinsHaveAnUpdaterAndTheOmphalosPinIsMovedByHand() throws IOException {
+        String updater = read(".github/dependabot.yml");
+        assertTrue(updater.contains("package-ecosystem: github-actions"), "the actions' pins are proposed");
+        assertTrue(updater.contains("dependency-name: \"dapp-it/ironflow-omphalos*\""), "the pin of omphalos is left to a person");
+        assertEquals(1, updater.split("package-ecosystem", -1).length - 1, "the actions are the one ecosystem: no registry holds the parent, so this file reads no pom");
+        assertFalse(updater.contains("registries") || updater.contains("groups"), "no registry and no group is named");
+        String readme = read("README.md");
+        assertTrue(readme.contains(".github/dependabot.yml"), "the README says who moves the pins");
+        String ci = read(".github/workflows/ci.yml");
+        String commit = ci.substring(ci.indexOf("dignity-scan.yml@") + 17, ci.indexOf("dignity-scan.yml@") + 57);
+        List<String> calls = ci.lines().filter(line -> line.contains("uses: dapp-it/ironflow-omphalos/")).map(line -> line.substring(line.indexOf('@'))).toList();
+        String release = ci.substring(ci.indexOf("# v", ci.indexOf(commit)) + 3).lines().findFirst().orElseThrow().strip();
+        assertEquals(List.of("@" + commit + " # v" + release, "@" + commit + " # v" + release), calls,
+                "every reusable workflow of omphalos is called by one commit, named as one release");
+        assertTrue(read("pom.xml").contains("<artifactId>iron-open-parent</artifactId>\n        <version>" + release + "</version>"),
+                "the parent's version is the release of omphalos the workflows name: " + release);
     }
 }

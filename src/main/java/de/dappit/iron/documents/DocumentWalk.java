@@ -89,8 +89,8 @@ final class DocumentWalk {
                 return;
             }
             if (path.size() >= MAX_DEPTH) {
-                add(new DocumentIssue(UNJUDGED, JsonPointers.of(path), "a value nested deeper than " + MAX_DEPTH + " levels (too-deep): what "
-                        + "lies below it was not judged, so it is refused; nest it less deeply"));
+                add(new DocumentIssue(UNJUDGED, JsonPointers.of(path), "a value nested deeper than " + MAX_DEPTH + " levels (" + SecretShapes.TOO_DEEP + "): what "
+                        + "lies below it was not judged, so it is refused; nest it less deeply", SecretShapes.TOO_DEEP));
                 return;
             }
             if (node.isObject()) {
@@ -114,8 +114,8 @@ final class DocumentWalk {
         private void add(DocumentIssue issue) {
             pointerCharacters += issue.path().length();
             ended = out.size() >= MAX_FINDINGS || pointerCharacters > MAX_POINTER_CHARACTERS;
-            out.add(ended ? new DocumentIssue(UNJUDGED, "", "more findings than one list holds (too-many): the rest of this document was not "
-                    + "judged, so it is refused; repair what is listed, then check it again") : issue);
+            out.add(ended ? new DocumentIssue(UNJUDGED, "", "more findings than one list holds (" + SecretShapes.TOO_MANY + "): the rest of this document was not "
+                    + "judged, so it is refused; repair what is listed, then check it again", SecretShapes.TOO_MANY) : issue);
         }
     }
 }

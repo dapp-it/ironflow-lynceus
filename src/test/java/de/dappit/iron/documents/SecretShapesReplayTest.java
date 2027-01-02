@@ -166,7 +166,7 @@ class SecretShapesReplayTest {
         List<Map<String, String>> found = new ArrayList<>();
         for (DocumentIssue issue : SecretShapes.issues(vector.get("document"))) {
             assertEquals(SecretShapes.CODE, issue.code());
-            String rule = issue.message().substring(issue.message().indexOf('(') + 1, issue.message().indexOf(')'));
+            String rule = issue.rule();
             assertEquals(SecretShapes.message(rule), issue.message(), "the rule's own sentence: never a value");
             Map<String, String> one = new LinkedHashMap<>();
             one.put("path", issue.path());
@@ -190,7 +190,7 @@ class SecretShapesReplayTest {
     /** A document that is not there is not clean. */
     @Test
     void noDocumentIsAFindingAtTheRoot() {
-        assertEquals(List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", SecretShapes.unreadableMessage())), SecretShapes.issues(null));
+        assertEquals(List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", SecretShapes.unreadableMessage(), SecretShapes.UNREADABLE)), SecretShapes.issues(null));
         assertEquals(SecretShapes.issues(null), SecretShapes.issues(tools.jackson.databind.node.MissingNode.getInstance()));
         assertEquals(List.of(), SecretShapes.issues(JsonNodeFactory.instance.nullNode()), "JSON's null is a value that holds nothing");
     }

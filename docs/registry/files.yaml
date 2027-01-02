@@ -25,6 +25,7 @@ families:
   - {id: licence, is: "the Apache License 2.0 and the notices of this repository: Iron-Flow's scripts/security/split_licences.py stages them, its kind's texts byte for byte", in: ["LICENSE", "NOTICE"], kinds: [LICENSE, NOTICE], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: hooks, is: "the pre-push hook: the three scans in full before every push, on the machine; a clone runs it after git config core.hooksPath .githooks", in: [".githooks/*"], kinds: [pre-push], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: code owners, is: "who reviews: GitHub asks them on every pull request", in: [".github/CODEOWNERS"], kinds: [CODEOWNERS], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
+  - {id: updater, is: "who moves the pins of the actions: GitHub's updater proposes them every week; the pin of omphalos is moved by hand", in: [".github/dependabot.yml"], kinds: [yml], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: what git leaves out, is: "the build output and the compiled scanners git never holds, and the line ends it checks out", in: [".gitignore", ".gitattributes"], kinds: [.gitignore, .gitattributes], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: this registry, is: "this list", in: ["docs/registry/*"], kinds: [yaml], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
 

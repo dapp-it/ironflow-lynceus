@@ -29,7 +29,7 @@
 
     <properties>
         <!-- THE RELEASE VERSION, ONCE: the open parent's flatten plugin writes it into the installed pom. -->
-        <revision>2.1.2</revision>
+        <revision>3.0.0</revision>
     </properties>
 
     <dependencies>
@@ -49,7 +49,7 @@
     <build>
         <plugins>
             <!-- The test-jar: the vectors, their reader (VectorFiles) and the replay, for the libraries that build on this one and for
-                 the same rules in another language. -->
+                 the same rules in another language. It holds these alone: the other tests read this repository's own files. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -59,6 +59,13 @@
                         <goals>
                             <goal>test-jar</goal>
                         </goals>
+                        <configuration>
+                            <includes>
+                                <include>vectors/**</include>
+                                <include>de/dappit/iron/documents/VectorFiles.class</include>
+                                <include>de/dappit/iron/documents/SecretShapesReplayTest.class</include>
+                            </includes>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

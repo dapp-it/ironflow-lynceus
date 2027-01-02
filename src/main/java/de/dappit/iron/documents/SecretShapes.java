@@ -41,12 +41,17 @@ public final class SecretShapes {
     public static final String CODE = "DOC_SECRET_SHAPE";
     /**
      * The code of what no rule judged: a node that is no JSON value ({@link #UNREADABLE}), no document at all, what lies deeper than the walk
-     * reads (too-deep), and the rest of a document whose list of findings is full (too-many). Never clean.
+     * reads ({@link #TOO_DEEP}), and the rest of a document whose list of findings is full ({@link #TOO_MANY}). Never clean. The rule of
+     * such a finding says which of the three it is.
      */
     public static final String UNJUDGED = "DOC_UNJUDGED";
     public static final String HIGH_ENTROPY = "high-entropy";
     /** The rule of a node no rule reads as text; its finding has the code of a value the document rules cannot read. */
     public static final String UNREADABLE = "unreadable";
+    /** The rule of the last finding of a list that is full: the rest of the document was not judged. */
+    public static final String TOO_MANY = "too-many";
+    /** The rule of a finding at the deepest level the walk reads: what lies below it was not judged. */
+    public static final String TOO_DEEP = "too-deep";
     static final int MIN_RUN = 32;
     static final double HEX_FLOOR = 3.0;
     static final double BASE64_FLOOR = 4.0;
@@ -205,7 +210,7 @@ public final class SecretShapes {
      */
     public static List<DocumentIssue> issues(JsonNode document) {
         if (document == null) {
-            return Collections.unmodifiableList(Arrays.asList(new DocumentIssue(UNJUDGED, "", unreadableMessage())));
+            return Collections.unmodifiableList(Arrays.asList(new DocumentIssue(UNJUDGED, "", unreadableMessage(), UNREADABLE)));
         }
         return Collections.unmodifiableList(DocumentWalk.issues(document, SecretShapes::judge));
     }
@@ -225,16 +230,16 @@ public final class SecretShapes {
         String named = name == null ? null : rule(name);
         if (named != null) {
             String holder = JsonPointers.of(path.subList(0, path.size() - 1));
-            return DocumentWalk.Judgement.stop(new DocumentIssue(CODE, holder, message(named)));
+            return DocumentWalk.Judgement.stop(new DocumentIssue(CODE, holder, message(named), named));
         }
         return switch (value.getNodeType()) {
             case STRING -> {
                 String hit = rule(value.asString());
-                yield DocumentWalk.Judgement.of(hit == null ? null : new DocumentIssue(CODE, JsonPointers.of(path), message(hit)));
+                yield DocumentWalk.Judgement.of(hit == null ? null : new DocumentIssue(CODE, JsonPointers.of(path), message(hit), hit));
             }
             case NULL, BOOLEAN, NUMBER, ARRAY, OBJECT -> DocumentWalk.Judgement.NOTHING;
             default -> DocumentWalk.Judgement.of(new DocumentIssue(DocumentWalk.UNJUDGED, JsonPointers.of(path),
-                    unreadableMessage()));
+                    unreadableMessage(), UNREADABLE));
         };
     }
 

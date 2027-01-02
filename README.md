@@ -36,7 +36,7 @@ tree, so store, log or send the tree, not the text it was read from.
 <dependency>
     <groupId>de.dappit</groupId>
     <artifactId>iron-common-document-shapes</artifactId>
-    <version>2.1.2</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
@@ -70,8 +70,9 @@ have already.
   with one of the code `DOC_UNJUDGED` at the root (`too-many`): the rest was not judged. An array or object below 1,000 levels is a
   finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched. `SecretShapes.UNJUDGED` holds that code. A list of findings
   cannot be changed, and it holds one finding per member: two members of one object whose names are shaped like a secret are two equal findings at that object.
-- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence), on one line as text, and the one builder of its
-  pointer.
+- **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence, rule), on one line as text, and the one builder of its
+  pointer. A program reads the rule from `rule()`, never from the sentence: a rule id, or `unreadable`, `too-many` or `too-deep` under
+  `DOC_UNJUDGED` (`SecretShapes.UNREADABLE`, `TOO_MANY`, `TOO_DEEP`). A finding has a code and a place; a null for either is refused.
 - **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses, the closed lists of the unseen
   signs and the spaces, and the limits, so that the same rules written in another language replay the same file. Every value in it, and in the tests, is
   invented, reserved or published as an example; none opens anything or belongs to anybody. With the tests run the guards of
@@ -123,7 +124,8 @@ On GitHub, the `tests` workflow runs the same through the reusable workflow of i
 it, which first builds the open parent and the guards from that same commit, so no registry is asked for them. A run
 that executed fewer tests than the floor in `.github/workflows/ci.yml` is red, even when Maven
 reports success. Human dignity's scan runs in the same workflow, from omphalos too. Every action a workflow uses is
-pinned to one commit, and the workflow token can only read. CodeQL runs through GitHub's default setup, on every push
+pinned to one commit, and the workflow token can only read. GitHub's updater proposes the next commit of each action every week
+([.github/dependabot.yml](.github/dependabot.yml)); the pin of omphalos and the parent's version move together, by hand. CodeQL runs through GitHub's default setup, on every push
 to the default branch and on every pull request; no workflow file of this repository holds it.
 
 The `scans` workflow runs the three scanners of `.github/scanners/`, and each tests itself before it scans. The same by hand, in the
