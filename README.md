@@ -68,7 +68,8 @@ have already.
   own, never "clean", and so is no document at all (`null`).
 - **Limits**: one list holds 10,000 findings at most, and their pointers 1,000,000 characters together. The next finding ends the list
   with one of the code `DOC_UNJUDGED` at the root (`too-many`): the rest was not judged. An array or object below 1,000 levels is a
-  finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched.
+  finding of that code too (`too-deep`). An empty list alone means that every place was read and no rule matched. `SecretShapes.UNJUDGED` holds that code. A list of findings
+  cannot be changed, and it holds one finding per member: two members of one object whose names are shaped like a secret are two equal findings at that object.
 - **`DocumentIssue`** and **`JsonPointers`**: a finding on a document (code, RFC 6901 pointer, sentence), on one line as text, and the one builder of its
   pointer.
 - **Its test-jar**, with `vectors/secret-shape-vectors.json`: every rule's hits and near misses, the closed lists of the unseen

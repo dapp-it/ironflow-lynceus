@@ -22,6 +22,9 @@ What each version brings, newest first. A version is released when its signed ta
   blanks and line breaks, with a reference in it or without.
 - The README says what `url-userinfo` reads: a user, with or without a password. `ssh://git@host/…` is a known false positive.
 - A finding as text shows a sign beyond the first 65536 characters that nobody sees as its number, and half of a surrogate pair alone too.
+- `SecretShapes.UNJUDGED` holds the code `DOC_UNJUDGED`. A list of findings cannot be changed: a caller that sorts it, adds to it or
+  clears it gets an `UnsupportedOperationException` and copies the list first (`new ArrayList<>(issues)`). A null where a text or a
+  token belongs is refused with a `NullPointerException` whose sentence names it.
 - The vectors carry the hits and near misses of these rules. Everybody who replays them in another language takes the file whole.
 
 ## 2.1.1

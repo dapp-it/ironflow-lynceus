@@ -4,9 +4,12 @@
 package de.dappit.iron.documents;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -36,6 +39,11 @@ import tools.jackson.databind.JsonNode;
 public final class SecretShapes {
 
     public static final String CODE = "DOC_SECRET_SHAPE";
+    /**
+     * The code of what no rule judged: a node that is no JSON value ({@link #UNREADABLE}), no document at all, what lies deeper than the walk
+     * reads (too-deep), and the rest of a document whose list of findings is full (too-many). Never clean.
+     */
+    public static final String UNJUDGED = "DOC_UNJUDGED";
     public static final String HIGH_ENTROPY = "high-entropy";
     /** The rule of a node no rule reads as text; its finding has the code of a value the document rules cannot read. */
     public static final String UNREADABLE = "unreadable";
@@ -155,8 +163,9 @@ public final class SecretShapes {
         return listed.stream().map(one -> "\\x{" + one.replace("-", "}-\\x{") + "}").collect(Collectors.joining("", "[", "]"));
     }
 
-    /** The first rule {@code text} is shaped like, or null. */
+    /** The first rule {@code text} is shaped like, or null. The text itself is never null: a {@link NullPointerException} says so. */
     public static String rule(String text) {
+        Objects.requireNonNull(text, "text: SecretShapes.rule reads a text, and null is none; SecretShapes.issues takes a document that may be null");
         List<String> readings = readings(text);
         for (Rule rule : RULES) {
             if (readings.stream().anyMatch(rule.matches())) {
@@ -191,14 +200,14 @@ public final class SecretShapes {
     }
 
     /**
-     * Every member name and string value shaped like a secret, in document order; one finding per member. The walk is
-     * {@link DocumentWalk}'s.
+     * Every member name and string value shaped like a secret, in document order; one finding per member, so two members of one object whose
+     * names are shaped like a secret are two equal findings at that object. The list cannot be changed. The walk is {@link DocumentWalk}'s.
      */
     public static List<DocumentIssue> issues(JsonNode document) {
         if (document == null) {
-            return List.of(new DocumentIssue(DocumentWalk.UNJUDGED, "", unreadableMessage()));
+            return Collections.unmodifiableList(Arrays.asList(new DocumentIssue(UNJUDGED, "", unreadableMessage())));
         }
-        return DocumentWalk.issues(document, SecretShapes::judge);
+        return Collections.unmodifiableList(DocumentWalk.issues(document, SecretShapes::judge));
     }
 
     /** The sentence of a finding: the rule, never the value. */

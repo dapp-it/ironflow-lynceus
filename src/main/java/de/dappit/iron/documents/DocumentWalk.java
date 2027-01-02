@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 final class DocumentWalk {
 
     /** The code of a value no rule reads: not judged, so refused and never clean. */
-    static final String UNJUDGED = "DOC_UNJUDGED";
+    static final String UNJUDGED = SecretShapes.UNJUDGED;
 
     /** The most findings of one list: the next one ends the walk. */
     static final int MAX_FINDINGS = 10_000;
