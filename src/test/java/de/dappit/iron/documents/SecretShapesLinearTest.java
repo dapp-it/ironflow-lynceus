@@ -35,9 +35,9 @@ class SecretShapesLinearTest {
     /** The {@code url-userinfo} rule as it was written: the oracle of its differential test. */
     private static final Pattern USERINFO_REGEX = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^/ \\t\\r\\n?#@]+@");
 
-    /** The {@code jwt} rule as it was written: the oracle of its differential test. */
+    /** The {@code jwt} rule as a regex, the oracle of its differential test: the signature has four characters or more, or none (an unsecured token). */
     private static final Pattern JWT_REGEX = Pattern
-            .compile("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}");
+            .compile("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.(?:[A-Za-z0-9_-]{4,}|(?![A-Za-z0-9_-]))");
 
     private static void within(Duration limit, String about, Runnable scan) {
         assertTimeoutPreemptively(limit, scan::run, about);
@@ -199,6 +199,27 @@ class SecretShapesLinearTest {
             empty = nodes.arrayNode().add(empty);
         }
         assertEquals(List.of(), SecretShapes.issues(empty), "nothing lies below an empty object");
+    }
+
+    /** The texts that make the header's name, the three words of a password and a signature that is too short read the most. */
+    @Test
+    void theHeadersNameAPasswordsWordsAndAShortSignatureAreScannedInLinearTime() {
+        int million = 1_000_000;
+        for (String unit : List.of("Authorization:", "Authorization: ", "authorization: x ", "Authorization: Token ", "authorization=\"", "Authorization",
+                "passwd", "passwd ", "PASSWD =", "xpassword\t", EYJ + "abcd.abcd.ab ", EYJ + "abcd.abcd", "9X", "a0b", "A0-", "a1b2c3d4_")) {
+            String line = unit.repeat(million / unit.length());
+            within(Duration.ofSeconds(20), "a line of the unit " + unit.strip() + ", " + unit.length() + " characters long", () -> SecretShapes.rule(line));
+        }
+        for (String start : List.of("Authorization: ", "Authorization: Token", "Authorization:", "passwd", "passwd=")) {
+            within(Duration.ofSeconds(20), "a million letters after " + start, () -> SecretShapes.rule(start + "A".repeat(million) + "."));
+            within(Duration.ofSeconds(20), "a million blanks after " + start, () -> SecretShapes.rule(start + " ".repeat(million)));
+            within(Duration.ofSeconds(20), "a million tabs after " + start, () -> SecretShapes.rule(start + "\t".repeat(million)));
+        }
+        assertEquals("jwt", SecretShapes.rule((EYJ + "abcd.abcd.ab ").repeat(million / 16) + EYJ + "abcd.abcd."), "the match is still found at the end of the line");
+        assertEquals("auth-header", SecretShapes.rule("Authorization: ".repeat(million / 15) + "Authorization: Token " + "a1".repeat(6)),
+                "the match is still found at the end of the line");
+        assertEquals("high-entropy", SecretShapes.rule("a0".repeat(million / 2) + "_" + "9xk2m0q8zp1l7v5t" + "3r6n4b8y0w2c9d1f"),
+                "the match is still found at the end of the line");
     }
 
     @Test

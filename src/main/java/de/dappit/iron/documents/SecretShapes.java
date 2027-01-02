@@ -42,7 +42,10 @@ public final class SecretShapes {
     static final double BASE64_FLOOR = 4.0;
     /** The floors of {@link #MIN_RUN} characters in a row ({@code highEntropyWindow}): one drawn key in a hundred lies below, and names in mixed case do. */
     static final double WINDOW_FLOOR = 4.2;
-    static final double BASE32_FLOOR = 3.8;
+    /** The floor of {@link #MIN_RUN} characters in a row that are letters of one case and digits: base32 and base36, in capitals or in small letters. */
+    static final double ONE_CASE_FLOOR = 3.8;
+    /** The fewest places in which {@link #MIN_RUN} small letters and digits in a row hold their digits: a word with a number has one or two. */
+    static final int DIGIT_PLACES = 3;
     private static final int CROWD_UNIT = 1 << 20;
     /** n * log2(n) for n up to {@link #MIN_RUN}, in whole {@link #CROWD_UNIT}ths. */
     private static final long[] CROWDS = IntStream.rangeClosed(0, MIN_RUN)
@@ -98,9 +101,10 @@ public final class SecretShapes {
             Rule.of("token-prefix", Pattern.compile(String.join("|", TOKEN_PREFIXES))),
             new Rule("url-userinfo", SecretShapes::urlUserinfo),
             Rule.of("auth-header", Pattern.compile(
-                    "([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]) +[A-Za-z0-9._~+/-]{8,}")),
+                    "(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][\"']?[ \\t]*[:=][ \\t]*[\"']?[A-Za-z][A-Za-z0-9_-]*"
+                    + "|[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[ \\t]+[A-Za-z0-9._~+/-]{8,}")),
             Rule.of("connection-password", Pattern.compile(
-                    "(^|[,;&? \\t\\r\\n])([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])"
+                    "([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])"
                     + "[ \\t]*=[ \\t]*[^;& \\t\\r\\n]")));
 
     /** Every rule id, in the order they are tried. */
@@ -208,12 +212,13 @@ public final class SecretShapes {
     }
 
     /**
-     * The {@code jwt} rule, {@code eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}} found anywhere, in time linear
+     * The {@code jwt} rule, {@code eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.} and then a signature of four characters or more, or none at
+     * all (an unsecured token, RFC 7519 section 6: its third run is empty), found anywhere, in time linear
      * in the text: the regex is quadratic on a long run of {@code eyJ} (every start reads the whole run, finds no
      * {@code .} and gives the run back one character at a time), and a scan nothing interrupts must not be. A
      * {@code .} is no run character, so the first run of a match can only be the whole run after {@code eyJ}, which
-     * must be four or more characters and be followed by a {@code .}; the second likewise; the third needs four run
-     * characters and no more. Every other {@code eyJ} inside the same first run has the same end and a shorter run, so
+     * must be four or more characters and be followed by a {@code .}; the second likewise; the third is read to its end
+     * and has four characters or more, or none. Every other {@code eyJ} inside the same first run has the same end and a shorter run, so
      * a start that fails is followed by the search from that end: no character is read as a first run twice, and the
      * second run of one start is read again at most once, as the first run of a later one.
      */
@@ -227,9 +232,11 @@ public final class SecretShapes {
             }
             int second = from + 1;
             int secondEnd = runEnd(text, second);
-            if (secondEnd - second >= 4 && secondEnd < text.length() && text.charAt(secondEnd) == '.'
-                    && runEnd(text, secondEnd + 1) - (secondEnd + 1) >= 4) {
-                return true;
+            if (secondEnd - second >= 4 && secondEnd < text.length() && text.charAt(secondEnd) == '.') {
+                int third = runEnd(text, secondEnd + 1) - (secondEnd + 1);
+                if (third >= 4 || third == 0) {
+                    return true;
+                }
             }
         }
         return false;
@@ -310,8 +317,10 @@ public final class SecretShapes {
      * Whether {@link #MIN_RUN} characters in a row of {@code run}, which holds no slash, are drawn like a key, wherever they stand in it: what comes before or after a
      * key in one run takes the whole run below the floor, never the key's own characters. One pass: a character that enters or leaves changes
      * the counts, and {@code crowd}, the sum of n * log2(n) over how often each character occurs, in whole numbers ({@link #CROWDS}), so every
-     * runtime gets the same entropy. All of them hex: the floor of hex; all of them upper-case base32 (A to Z, 2 to 7): its own floor; else
-     * small and capital letters and a digit, above {@link #WINDOW_FLOOR}.
+     * runtime gets the same entropy. All of them hex: the floor of hex. All of them capitals and digits (upper-case base32 and base36), or all of
+     * them small letters and digits: {@link #ONE_CASE_FLOOR}; words and a number are written in small letters, so there the digits stand in
+     * {@link #DIGIT_PLACES} places or more (a place is digits in a row, as they stand in the run). Else small and capital letters and a digit,
+     * above {@link #WINDOW_FLOOR}.
      */
     private static boolean highEntropyWindow(String run) {
         int[] counts = new int[128];
@@ -319,11 +328,12 @@ public final class SecretShapes {
         int capitals = 0;
         int small = 0;
         int hex = 0;
-        int base32 = 0;
+        int places = 0;
         long crowd = 0;
         for (int i = 0; i < run.length(); i++) {
             for (int step = i < MIN_RUN ? 1 : -1; step <= 1; step += 2) {
-                char c = run.charAt(step > 0 ? i : i - MIN_RUN);
+                int at = step > 0 ? i : i - MIN_RUN;
+                char c = run.charAt(at);
                 crowd -= CROWDS[counts[c]];
                 counts[c] += step;
                 crowd += CROWDS[counts[c]];
@@ -331,19 +341,26 @@ public final class SecretShapes {
                 capitals += c >= 'A' && c <= 'Z' ? step : 0;
                 small += c >= 'a' && c <= 'z' ? step : 0;
                 hex += c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f' ? step : 0;
-                base32 += c >= 'A' && c <= 'Z' || c >= '2' && c <= '7' ? step : 0;
+                places += isDigit(c) && (at == 0 || !isDigit(run.charAt(at - 1))) ? step : 0;
             }
             if (i < MIN_RUN - 1 || digits == 0) {
                 continue;
             }
             double entropy = 5 - crowd / (double) (MIN_RUN * CROWD_UNIT);
+            int first = i - MIN_RUN + 1;
+            boolean cut = first > 0 && isDigit(run.charAt(first)) && isDigit(run.charAt(first - 1));
             if (hex == MIN_RUN ? digits < MIN_RUN && entropy >= HEX_FLOOR
-                    : base32 == MIN_RUN ? entropy >= BASE32_FLOOR
+                    : capitals + digits == MIN_RUN ? entropy >= ONE_CASE_FLOOR
+                    : small + digits == MIN_RUN ? places + (cut ? 1 : 0) >= DIGIT_PLACES && entropy >= ONE_CASE_FLOOR
                     : capitals > 0 && small > 0 && entropy >= WINDOW_FLOOR) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     private static boolean highEntropy(String run) {

@@ -6,6 +6,14 @@ What each version brings, newest first. A version is released when its signed ta
 
 - The README and `.github/CODEOWNERS` say what the rulesets of this repository hold today: the four required checks, that no
   approving review is required, that the organisation's administrators can bypass the ruleset, and that CodeQL runs.
+- `jwt` reads an unsecured token: a header, a payload and an empty signature.
+- `auth-header` reads the credentials of any scheme after the header's name (`Authorization: Token …`, `Proxy-Authorization`), and a tab
+  between the scheme and the credentials.
+- `connection-password` reads `password=`, `passwd=` and `pwd=` wherever the word stands: after a dot, a low line, a hyphen, a quote, a
+  bracket, a colon or letters.
+- `high-entropy` judges 32 characters in a row that are letters of one case and digits: capitals and digits, and small letters and digits
+  whose digits stand in three places or more. Lower-case base32 is found.
+- The vectors carry the hits and near misses of these four rules. Everybody who replays them in another language takes the file whole.
 
 ## 2.1.1
 

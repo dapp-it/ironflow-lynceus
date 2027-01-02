@@ -57,9 +57,10 @@ have already.
 ## What it is
 
 - **`SecretShapes`**: a member's name or a string shaped like a credential, by seven closed rules in one order: a PEM or
-  OpenPGP private key, a JSON Web Token, a known token prefix, a user and password in a URL, an `Authorization` header, a password in a
-  connection string, and a long run of high entropy: whole, between two slashes, or any 32 characters in a row between them, drawn as base64, hex
-  or upper-case base32. A W3C trace context (`traceparent`) alone is none. Every rule reads a text as it is
+  OpenPGP private key, a JSON Web Token (signed, or unsecured with an empty signature), a known token prefix, a user and password in a URL,
+  the credentials of an `Authorization` header (of any scheme after the header's name, and after `Bearer` or `Basic` without it), a password
+  after `password=`, `passwd=` or `pwd=` (in a connection string, a property or an option), and a long run of high entropy: whole, between two
+  slashes, or any 32 characters in a row between them, drawn as base64, hex, or letters of one case and digits (base32, base36). A W3C trace context (`traceparent`) alone is none. Every rule reads a text as it is
   written and without the signs nobody sees (a zero-width space, a soft hyphen, a mark of direction and the others of a closed
   list), and each of the two once more with its full-width letters, digits and signs as ASCII and every other space as a space. What one of the four shows is
   found. There is no override: a false positive is fixed by rewording. A value that cannot be read as text is a finding of its
@@ -84,8 +85,10 @@ The artifact is `de.dappit:iron-common-document-shapes`; its test-jar has the ty
   alphabet that looks like a Latin one is not read as that letter.
 - Not a reader of texts inside texts: a string that is itself a JSON text with escapes is read as it is written. Parse it and judge its
   tree too.
-- Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. Lower-case base32, a key
-  shorter than 32 characters without a known prefix, and a key with a slash in it beside other characters of its run are not found.
+- Not a guesser: a password in a URL is found as a URL writes it, with `/`, `?` and `#` as `%2F`, `%3F` and `%23`. A key
+  shorter than 32 characters without a known prefix (so also a longer one that a dot, an equals sign or a blank cuts into shorter pieces), a
+  key with a slash in it beside other characters of its run, and 32 small letters and digits whose digits stand in fewer than three places
+  (a word and a number are written so) are not found.
 - Not free of false alarms: a git commit, a SHA-256 digest or any other public id of 32 hex characters looks like a key and is found.
 - Not a search for personal data: a name, an address or a telephone number is no finding.
 - Not a gate: it finds the places, and the program that calls it decides what follows from them.
