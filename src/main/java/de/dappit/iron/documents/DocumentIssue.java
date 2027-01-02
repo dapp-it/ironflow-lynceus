@@ -12,8 +12,8 @@ public record DocumentIssue(String code, String path, String message) {
 
     /**
      * The finding on one line: a control, separator, direction or other format sign in a member's name stands as its number, and so does half of
-     * a pair of surrogates alone. A sign beyond the first 65536 characters is one sign: a backslash, a u and its number in braces. {@link #path()} keeps
-     * each as it is.
+     * a pair of surrogates alone. A sign beyond the first 65536 characters is one sign: a backslash, a u and its number in braces. A backslash
+     * stands twice, so the line says whether a name held a sign or the letters of its number. {@link #path()} keeps each as it is.
      */
     @Override
     public String toString() {
@@ -27,6 +27,10 @@ public record DocumentIssue(String code, String path, String message) {
         StringBuilder line = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i += Character.charCount(text.codePointAt(i))) {
             int c = text.codePointAt(i);
+            if (c == '\\') {
+                line.append("\\\\");
+                continue;
+            }
             switch (Character.getType(c)) {
                 case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.FORMAT, Character.SURROGATE ->
                     line.append(String.format(c > 0xFFFF ? "\\u{%x}" : "\\u%04x", c));
