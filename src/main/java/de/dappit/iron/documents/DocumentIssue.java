@@ -26,9 +26,10 @@ public record DocumentIssue(String code, String path, String message, String rul
     }
 
     /**
-     * The finding on one line: a control, separator, direction or other format sign in a member's name stands as its number, and so does half of
+     * The finding on one line: a control sign, a line or paragraph separator, a direction or other format sign in a member's name stands as its number, and so does half of
      * a pair of surrogates alone. A sign beyond the first 65536 characters is one sign: a backslash, a u and its number in braces. A backslash
-     * stands twice, so the line says whether a name held a sign or the letters of its number. {@link #path()} keeps each as it is.
+     * stands twice, so the line says whether a name held a sign or the letters of its number. {@link #path()} keeps each as it is. The line
+     * is for a person: a name may hold a comma, an equals sign or a bracket, so a program reads the components and never this line.
      */
     @Override
     public String toString() {

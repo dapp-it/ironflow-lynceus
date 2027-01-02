@@ -92,13 +92,16 @@ class RepositoryWordsTest {
         String updater = read(".github/dependabot.yml");
         assertTrue(updater.contains("package-ecosystem: github-actions"), "the actions' pins are proposed");
         assertTrue(updater.contains("dependency-name: \"dapp-it/ironflow-omphalos*\""), "the pin of omphalos is left to a person");
-        assertFalse(updater.contains("package-ecosystem: maven"), "no registry holds the parent, so no updater reads the pom");
+        assertEquals(1, updater.split("package-ecosystem", -1).length - 1, "the actions are the one ecosystem: no registry holds the parent, so this file reads no pom");
+        assertFalse(updater.contains("registries") || updater.contains("groups"), "no registry and no group is named");
         String readme = read("README.md");
         assertTrue(readme.contains(".github/dependabot.yml"), "the README says who moves the pins");
         String ci = read(".github/workflows/ci.yml");
         String commit = ci.substring(ci.indexOf("dignity-scan.yml@") + 17, ci.indexOf("dignity-scan.yml@") + 57);
-        assertEquals(2, ci.split(commit, -1).length - 1, "both reusable workflows are called by one commit of omphalos");
+        List<String> calls = ci.lines().filter(line -> line.contains("uses: dapp-it/ironflow-omphalos/")).map(line -> line.substring(line.indexOf('@'))).toList();
         String release = ci.substring(ci.indexOf("# v", ci.indexOf(commit)) + 3).lines().findFirst().orElseThrow().strip();
+        assertEquals(List.of("@" + commit + " # v" + release, "@" + commit + " # v" + release), calls,
+                "every reusable workflow of omphalos is called by one commit, named as one release");
         assertTrue(read("pom.xml").contains("<artifactId>iron-open-parent</artifactId>\n        <version>" + release + "</version>"),
                 "the parent's version is the release of omphalos the workflows name: " + release);
     }
